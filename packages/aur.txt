@@ -8,7 +8,6 @@ herdr-app-bin
 herdr-bin
 herdr-core-bin
 inkpane-git
-matlab
 mssql-server
 mssql-tools
 notepad++

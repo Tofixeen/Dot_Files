@@ -1,7 +1,11 @@
 #!/bin/sh
 # Colour picker (Super+I): click a pixel, its hex code is copied. Esc cancels.
-c=$(hyprpicker -f hex 2>/dev/null | grep -o '#[0-9A-Fa-f]*' | tail -n 1)
-[ -n "$c" ] || exit 0
+# slurp + grim: hyprpicker needs ext-image-copy-capture, which this dwl does not have.
+p=$(slurp -p -b 00000000) || exit 0
+sleep .05	# slurp's layer is gone from the screen
+c=$(grim -g "$p" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
+[ ${#c} = 6 ] || { notify-send "Colour picker" "Could not read the screen"; exit 1; }
+c="#$c"
 printf %s "$c" | wl-copy
 i=$XDG_RUNTIME_DIR/pickcolor.png
 magick -size 64x64 "xc:$c" "$i" 2>/dev/null

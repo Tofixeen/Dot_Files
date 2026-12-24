@@ -2,7 +2,7 @@
 # Night Shift: warm colours from sunset to sunrise, on the whole screen and in every program.
 # dwl does it in the display hardware (panelcolor.h); this only says when and how warm.
 #   nightshift on|off|toggle     until the next sunset or sunrise
-#   nightshift auto              follow the sun (started at login); sleeps until the next change, no polling
+#   nightshift auto              follow the sun (not started at login); sleeps until the next change, no polling
 #   nightshift warm 3800         how warm, 2700 (very) to 6000 (a little)
 #   nightshift status
 state=$HOME/.cache/nightshift; conf=$HOME/.config/nightshift

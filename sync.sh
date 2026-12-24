@@ -9,6 +9,15 @@ junk=(--exclude=.git --exclude=.github --exclude=__pycache__ --exclude='*.bak*' 
 
 # shell and toolkit files in the home folder
 for f in .zshenv .bashrc .bash_profile .profile .vimrc .gtkrc-2.0 .drirc .gdbinit; do cp1 "$f"; done
+# which cursor theme is the default one (the cursors are Apple's: install.sh gets them from the AUR)
+for f in .icons .local/share/icons; do cp1 "$f/default/index.theme"; done
+# GTK settings kept in dconf: theme, fonts, cursor, dark mode, window buttons
+mkdir -p "$R/look"
+{ for p in interface wm/preferences; do
+	echo "[$p]"; dconf dump "/org/gnome/desktop/$p/" | sed '1d;/^$/d'; echo
+done; } >"$R/look/gsettings.ini"
+# Wine has its standard look; only the fonts added with winetricks are listed
+grep -xE 'corefonts|tahoma|allfonts|cjkfonts|fontsmooth=.*' "$HOME/.wine/winetricks.log" 2>/dev/null | sort -u >"$R/look/winetricks.txt" || true
 
 # desktop, terminal programs
 for d in quickshell systemd zsh nvim tmux foot mako rofi satty inkpane mpv rmpc mpd \
@@ -16,7 +25,7 @@ for d in quickshell systemd zsh nvim tmux foot mako rofi satty inkpane mpv rmpc 
 	xdg-desktop-portal xdg-desktop-portal-wlr xsettingsd qt5ct qt6ct gtk-3.0 gtk-4.0 \
 	easyeffects featherpad flameshot libfm pcmanfm; do
 	dir ".config/$d" "${junk[@]}" --exclude=.zcompdump --exclude=bookmarks \
-		--exclude=helper/dwl-state --exclude=helper/iwd-wifi
+		--exclude=helper/dwl-state --exclude=helper/iwd-wifi --exclude=helper/paste-key
 done
 for f in mimeapps.list electron-flags.conf electron42-flags.conf electron43-flags.conf ncspot/config.toml \
 	aerc/aerc.conf aerc/binds.conf OpenTabletDriver/settings.json falkon/plugins/notaty \
@@ -36,7 +45,7 @@ dir notaty --exclude=node_modules --exclude=.git
 
 # sources with local changes; the upstream .gitignore goes too, it would hide config.h
 for s in dwl st dwl-cyclelayout; do
-	dir ".config/src/$s" "${junk[@]}" --exclude=.gitignore --exclude=.gitea --exclude=bench \
+	dir ".config/src/$s" "${junk[@]}" --exclude=.gitignore --exclude=.gitea --exclude=.forgejo --exclude=bench \
 		--exclude='*-protocol.[ch]' --exclude="/$s"
 done
 
@@ -88,15 +97,34 @@ sys t480 /etc/{tlp,throttled,thinkfan}.conf /etc/tlp.d/01-power.conf /etc/lact/c
 	/etc/systemd/system/deep-idle.service.d/hibernate.conf /etc/udev/rules.d/*.rules \
 	/etc/modprobe.d/{audio-powersave,bbswitch,blacklist,cpufreq_stats,i915,iwlwifi_powersave,msr,nobluetooth,t480-extreme-blacklist,thinkfan}.conf \
 	/etc/sysctl.d/99-zen-t480.conf /usr/local/bin/{deep-idle,rapl-cap,power-saver,charge-mode}
-sys reference /etc/{fstab,mkinitcpio.conf}
-sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/UUID/g' /proc/cmdline >"$R/system/reference/kernel-cmdline"
-for c in root home; do doas -n cat "/etc/snapper/configs/$c" >"$R/system/reference/snapper-$c" ||
-	{ rm -f "$R/system/reference/snapper-$c"; echo "sync: snapper config $c needs root, skipped" >&2; }; done
+# boot, disks, snapshots, a few services: to read, never installed. This goes to a public repo, so ids of
+# disks and of this machine are masked and the line with the disk key is emptied. Never add the key itself.
+mask() { sed -E 's/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/UUID/g; s/UUID=[0-9A-F]{4}-[0-9A-F]{4}/UUID=UUID/g; s/\b[0-9a-f]{32}\b/MACHINE-ID/g'; }
+ref() { # ref FILE [FILTER...]: masked copy, read as root where needed
+	local f=$1 to=$R/system/reference$1 text; shift
+	text=$(cat "$f" 2>/dev/null || doas -n cat "$f") || { echo "sync: skipped $f (missing or needs root)" >&2; return 0; }
+	mkdir -p "$(dirname "$to")"; printf '%s\n' "$text" | "${@:-cat}" | mask >"$to"
+}
+# /boot goes to boot/: every config file, and LIST.txt with all files there. NEVER copy the initramfs images:
+# the disk key is inside them. Kernels, EFI programs and microcode come from packages; random-seed is secret.
+rm -rf "$R/boot"; mkdir -p "$R/boot"
+doas -n find /boot -type f \( -name '*.conf*' -o -name entries.srel \) -size -2M -printf '%P\n' | sort | while IFS= read -r f; do
+	[ "$f" != limine.conf.old ] || continue   # the tool's own copy of the last limine.conf
+	mkdir -p "$R/boot/$(dirname "$f")"
+	# without the snapshot entries: they point to snapshots on this disk and change every hour
+	doas -n cat "/boot/$f" | awk '/^ *\/\/Snapshots/ {skip = 1; next} /^ *\/\/?[^\/]/ {skip = 0} !skip' | mask >"$R/boot/$f"
+done
+doas -n find /boot -mindepth 1 -not -path '*/limine_history/*' -printf '%P%y\n' | sed -E 's/d$/\//; s/f$//' | mask | sort >"$R/boot/LIST.txt"
+[ -s "$R/boot/limine.conf" ] || { echo "STOP: /boot could not be read (needs doas)." >&2; exit 1; }
+ref /etc/mkinitcpio.conf sed -E 's|^FILES=\(.*cryptsetup-keys.*\)|FILES=()|; /^# LUKS unlock keyfile/d'
+for f in /etc/{fstab,vconsole.conf,locale.gen,limine-entry-tool.conf,limine-snapper-sync.conf} \
+	/etc/conf.d/snapper /etc/snapper/configs/{root,home} /etc/docker/daemon.json /etc/libvirt/libvirtd.conf; do ref "$f"; done
+mask </proc/cmdline >"$R/system/reference/kernel-cmdline"
 
 # what is installed: chosen packages, plus optional ones nothing strictly requires (e.g. imagemagick)
 P=$R/packages; mkdir -p "$P"; export LC_ALL=C
 # the last ones: several packages could fill the same need, name the one used here
-{ pacman -Qqen; pacman -Qqdttn
+{ pacman -Qqen; pacman -Qqdttn; echo noto-fonts-emoji   # here it is a file in ~/.local/share/fonts
 	pacman -Qq intel-compute-runtime zlib-ng-compat lib32-zlib-ng-compat vulkan-intel lib32-vulkan-intel jdk-openjdk nodejs-lts-krypton qt6-multimedia-ffmpeg 2>/dev/null || true; } | sort -u >"$P/pacman.txt"
 { pacman -Qqem; pacman -Qqdttm || true; } | sort -u >"$P/aur.txt"
 code --list-extensions 2>/dev/null | sort >"$P/code-extensions.txt" || true
@@ -105,7 +133,10 @@ pipx list --short 2>/dev/null | cut -d' ' -f1 >"$P/pipx.txt" || true
 systemctl list-unit-files --state=enabled --no-legend | awk '$3 == "disabled" {print $1}' | sort >"$P/services-enabled.txt"
 systemctl list-unit-files --state=masked --no-legend | awk '{print $1}' | grep -v '^dbus-org' | sort >"$P/services-masked.txt"
 
-# last guard before a commit: no logins, and not your own mail address
+# last guard before a commit: no disk ids, no logins, and not your own mail address
+if grep -rIlE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|cryptsetup-keys' "$R/system/reference" "$R/boot"; then
+	echo "STOP: the files above still hold a disk id or the place of the disk key." >&2; exit 1
+fi
 me=$(git config --global user.email || true)
 if [ -n "$me" ] && grep -rIlF --exclude-dir=.git "$me" "$R"; then
 	echo "STOP: the files above contain your mail address." >&2; exit 1

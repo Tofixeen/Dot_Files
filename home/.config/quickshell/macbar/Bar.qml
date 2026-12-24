@@ -57,6 +57,7 @@ PanelWindow {
     readonly property bool micMuted: Pipewire.defaultAudioSource?.audio?.muted ?? false
     readonly property bool micOn: /^w\d+$/.test(s.mic_.cls)
     readonly property bool recOn: s.rec_.cls !== "" && !/idle|off/.test(s.rec_.cls) && s.rec_.text.trim() !== ""
+    readonly property string recLabel: !/camera/.test(s.rec_.cls) ? "REC" : /recording/.test(s.rec_.cls) ? "REC + CAM" : "CAM"
     readonly property string kbText: (s.kb_.text() || "us").trim()
     Binding { target: Theme; property: "sw"; value: bar.screen.width }
     Binding { target: Theme; property: "sh"; value: bar.screen.height }
@@ -352,7 +353,7 @@ PanelWindow {
             { text: "Kill Inkpane", danger: true, action: () => S.run(S.sc + "inkpane-ctl.sh kill") },
         ];
         case "rec": return [
-            { switchRow: recOn ? "Recording" : "Not Recording", title: true },
+            { switchRow: recLabel === "CAM" ? "Camera in Use" : recOn ? "Recording" : "Not Recording", title: true },
             { sep: true }, { header: "Screen · Mic · Camera" },
             { info: Theme.pango(S.rec_.tip) },
             { sep: true }, { header: "Screenshot" },
@@ -625,7 +626,7 @@ PanelWindow {
                   tint: s.temp_.cls === "critical" ? Theme.red : Theme.fg }
         BarItem { bar: bar; menu: "ram"; glyph: "\u{F035B}"; glyphSize: 14; label: s.ram_.text; tip: "Memory" }
         BarItem { bar: bar; menu: "gpu"; glyph: "\u{F08AE}"; glyphSize: 14; label: s.gpu_.text; tip: "GPU" }
-        // recording: always shown. Grey ring = not recording; red "REC" pill = something records the screen
+        // recording: always shown. Grey ring = not recording; red pill = something records the screen (REC), uses the camera (CAM), or both
         BarItem {
             bar: bar; menu: "rec"
             Item {
@@ -643,7 +644,7 @@ PanelWindow {
                         property int step: 0
                         opacity: 1 - 0.75 * (step < 16 ? step : 32 - step) / 16
                         Timer { interval: 50; repeat: true; running: bar.recOn; onTriggered: parent.step = (parent.step + 1) % 32 } }
-                    Text { text: "REC"; color: "white"; font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
+                    Text { text: bar.recLabel; color: "white"; font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
                 }
             }
         }

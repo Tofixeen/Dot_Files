@@ -41,7 +41,6 @@ cmatrix
 code
 cowsay
 cpupower
-davinci-resolve
 dbeaver
 dkms
 dmidecode
@@ -78,6 +77,7 @@ gnome-themes-extra
 go
 grim
 gsimplecal
+guvcview
 hashcat
 hsetroot
 htop
@@ -85,7 +85,6 @@ hyprpicker
 imagemagick
 impacket
 inkscape
-intel-compute-runtime
 intel-gpu-tools
 intel-media-driver
 intel-speed-select
@@ -160,6 +159,7 @@ nginx
 nmap
 nodejs-lts-krypton
 noto-fonts-cjk
+noto-fonts-emoji
 npm
 nsxiv
 nwg-displays
@@ -188,6 +188,7 @@ playerctl
 postgresql
 powertop
 profile-sync-daemon
+putty
 pwndbg
 python
 python-pip

@@ -344,7 +344,7 @@ minimize(Client *c)
 	c->minimized = c->tags;
 	c->minseq = ++seq;
 	c->tags = 0;
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selmon), NULL, 1);
 	arrange(c->mon);
 	printstatus();
 }
@@ -374,7 +374,7 @@ restore(Client *c)
 	c->mon = selmon;
 	c->tags = selmon->tagset[selmon->seltags];
 	genie(c, 1);
-	focusclient(c, 1);
+	focusclient(c, NULL, 1);
 	arrange(selmon);
 	if (c->isfullscreen && !c->space)
 		setfullscreen(c, 1);

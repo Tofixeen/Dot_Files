@@ -243,6 +243,7 @@ update_popup_position(struct input_method_popup *popup)
 	struct wlr_box output_box;
 	struct wlr_xdg_positioner_rules positioner_rules;
 	struct wlr_box popup_box;
+	Client *c = NULL;
 
 	if (!text_input || !relay->focused_surface ||
 			!popup->popup_surface->surface->mapped)
@@ -264,6 +265,11 @@ update_popup_position(struct input_method_popup *popup)
 		if (xdg_surface) {
 			cursor_rect.x -= xdg_surface->geometry.x;
 			cursor_rect.y -= xdg_surface->geometry.y;
+			/* the contents begin below the title bar */
+			if (toplevel_from_wlr_surface(relay->focused_surface, &c, NULL) >= 0 && c) {
+				cursor_rect.x += (int)c->bw;
+				cursor_rect.y += (int)c->bw + c->th;
+			}
 		}
 	} else {
 		cursor_rect = (struct wlr_box){0};
@@ -594,7 +600,7 @@ handle_focused_surface_destroy(struct wl_listener *listener,
 }
 
 struct input_method_relay *
-input_method_relay_create()
+input_method_relay_create(void)
 {
 	struct input_method_relay *relay = ecalloc(1, sizeof(*relay));
 	wl_list_init(&relay->text_inputs);

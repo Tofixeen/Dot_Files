@@ -4,6 +4,7 @@
 #   install.sh repos      add the CachyOS repositories and multilib
 #   install.sh packages   install the programs: pacman, AUR (paru), pipx, VS Code extensions
 #   install.sh home       copy home/ to $HOME, icons, plain wallpaper, colours
+#   install.sh look       cursor, GTK settings (dconf), fonts for Wine
 #   install.sh build      compile scenefx, dwl, st and the helpers of the bar into ~/.local
 #   install.sh floorp     Floorp profile: look, settings, extensions
 #   install.sh system     copy system/ to / (T480 files only on a T480)
@@ -112,6 +113,38 @@ home() {
 	command -v update-desktop-database >/dev/null && update-desktop-database -q "$HOME/.local/share/applications" || true
 }
 
+look() {
+	say "Cursor, GTK settings, Wine fonts"
+	local c=macos-sequoia p list=() run=()
+	# Apple's cursors: the AUR package takes them from Apple's own download
+	if [ ! -d "$HOME/.local/share/icons/$c/cursors" ] && [ ! -d "/usr/share/icons/$c/cursors" ]; then
+		paru -S --needed --noconfirm --skipreview "$c-cursor-theme" </dev/null ||
+			warn "the cursor theme failed (paru -S $c-cursor-theme)"
+	fi
+	if command -v dconf >/dev/null; then
+		# without a session bus (plain console) start one for this command
+		[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || run=(dbus-run-session --)
+		{ cat "$R/look/gsettings.ini"
+			# folder colour and accent fit the wallpaper of this machine; a later value wins
+			if [ -r "$HOME/.cache/theme/sh" ]; then
+				(. "$HOME/.cache/theme/sh"
+				[ -d "$HOME/.local/share/icons/$icons" ] || icons=WhiteSur-dark
+				printf "[interface]\nicon-theme='%s'\naccent-color='%s'\n" "$icons" "$gaccent")
+			fi
+		} | GIO_USE_VFS=local "${run[@]}" dconf load /org/gnome/desktop/ || warn "GTK settings (dconf) were not loaded"
+	else warn "dconf is missing: run 'install.sh packages', then 'install.sh look'"; fi
+	mapfile -t list <"$R/look/winetricks.txt"
+	for p in "${!list[@]}"; do
+		if grep -qsx "${list[p]}" "${WINEPREFIX:-$HOME/.wine}/winetricks.log"; then unset "list[p]"; fi
+	done
+	if [ ${#list[@]} -gt 0 ]; then
+		if command -v winetricks >/dev/null; then
+			# no Mono/Gecko questions while the Wine folder is made
+			WINEDLLOVERRIDES="mscoree=d;mshtml=d" winetricks -q "${list[@]}" </dev/null >/dev/null 2>&1 || warn "Wine fonts failed (winetricks ${list[*]})"
+		else warn "winetricks is missing: run 'install.sh packages', then 'install.sh look'"; fi
+	fi
+}
+
 build() {
 	local S=$HOME/.config/src H=$HOME/.config/quickshell/macbar/helper p t
 	[ -d "$S/dwl" ] || { echo "Run 'install.sh home' first." >&2; exit 1; }
@@ -138,7 +171,7 @@ build() {
 	# shellcheck disable=SC2046  # several flags on purpose
 	cc -O2 -o "$S/dwl-cyclelayout/dwl-cyclelayout" "$S"/dwl-cyclelayout/{main,ipc}.c $(pkg-config --cflags --libs wayland-client)
 	put "$S/dwl-cyclelayout/dwl-cyclelayout" dwl-cyclelayout
-	make -C "$H"; put "$H/dwl-state" dwl-state; put "$H/iwd-wifi" iwd-wifi
+	make -C "$H"; put "$H/dwl-state" dwl-state; put "$H/iwd-wifi" iwd-wifi; put "$H/paste-key" paste-key
 	for p in battery_status cpu_usage gpu_usage ram_usage rec_procs; do
 		cc -O2 -o "$B/status/.new" "$B/status/$p.c" -lm; mv "$B/status/.new" "$B/status/$p"
 	done
@@ -216,8 +249,8 @@ services() {
 
 [ "$(id -u)" != 0 ] || { echo "Run this as your normal user; it asks for root when needed." >&2; exit 1; }
 case ${1:-} in
-all) for s in repos packages home build floorp system services; do "$s"; done ;;
-repos|packages|home|build|floorp|system|services) "$1" ;;
+all) for s in repos packages home look build floorp system services; do "$s"; done ;;
+repos|packages|home|look|build|floorp|system|services) "$1" ;;
 *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p}' "$0"; exit 2 ;;
 esac
 if [ ${#FAILED[@]} -gt 0 ]; then

@@ -20,7 +20,6 @@
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/backend/libinput.h>
 #include <wlr/render/allocator.h>
-#include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_compositor.h>
@@ -99,7 +98,6 @@
 #define TAGMASK                 ((1u << TAGCOUNT) - 1)
 #define SPACEMASK               (0x7fffffffu & ~TAGMASK) /* full screen windows, see space.h */
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
-#define LISTEN_STATIC(E, H)     do { struct wl_listener *_l = ecalloc(1, sizeof(*_l)); _l->notify = (H); wl_signal_add((E), _l); } while (0)
 
 /* enums */
 enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
@@ -163,6 +161,7 @@ typedef struct {
 		double d[4], v[4]; /* x y w h: distance to go at start, speed (px/ms) */
 	} anim;
 	struct wlr_scene_tree *scene_surface;
+	struct wlr_scene_tree *popups; /* menus, relative to the contents */
 	unsigned int minimized; /* its tags, while minimised */
 	unsigned int minseq; /* restore the last minimised first */
 	/* full screen, see space.h */
@@ -188,13 +187,11 @@ typedef struct {
 	} dock;
 	struct wlr_scene *image_capture_scene;
 	struct wlr_ext_image_capture_source_v1 *image_capture_source;
-	union {
-		struct wlr_scene_tree *image_capture_tree;
-		struct wlr_scene_surface *image_capture_scene_surface;
-	} capture;
+	struct wlr_scene_tree *image_capture_tree;
 	struct wl_listener commit;
 	struct wl_listener map;
 	struct wl_listener maximize;
+	struct wl_listener move;
 	struct wl_listener unmap;
 	struct wl_listener destroy;
 	struct wl_listener set_title;
@@ -299,6 +296,13 @@ typedef struct {
 	float alpha;
 } Snap;
 
+typedef struct { /* what a tag remembers, see pertag.h */
+	const Layout *lt[2];
+	unsigned int sellt;
+	float mfact;
+	int nmaster;
+} TagState;
+
 struct Monitor {
 	struct wl_list link;
 	struct wl_list dwl_ipc_outputs;
@@ -308,6 +312,7 @@ struct Monitor {
 	struct wl_listener frame;
 	struct wl_listener destroy;
 	struct wl_listener request_state;
+	struct wl_listener commit_lock_surface;
 	struct wl_listener destroy_lock_surface;
 	struct wlr_session_lock_surface_v1 *lock_surface;
 	struct wlr_box m; /* monitor area, layout-relative */
@@ -331,6 +336,8 @@ struct Monitor {
 	double curx, cury;
 	int gamma_lut_changed;
 	int nmaster;
+	TagState tags[31]; /* TAGCOUNT of them are used */
+	int curtag; /* whose values lt, sellt, mfact and nmaster are */
 	char ltsymbol[16];
 	int asleep;
 };
@@ -349,6 +356,11 @@ typedef struct {
 	struct wlr_pointer_constraint_v1 *constraint;
 	struct wl_listener destroy;
 } PointerConstraint;
+
+typedef struct {
+	struct wl_listener commit;
+	struct wl_listener destroy;
+} Popup;
 
 typedef struct {
 	const char *id;
@@ -387,6 +399,7 @@ static void arrangelayer(Monitor *m, struct wl_list *list,
 		struct wlr_box *usable_area, int exclusive);
 static void arrangelayers(Monitor *m);
 static void axisnotify(struct wl_listener *listener, void *data);
+static void beginmove(Client *c);
 static void buttonpress(struct wl_listener *listener, void *data);
 static void capturerequest(struct wl_listener *listener, void *data);
 static void chvt(const Arg *arg);
@@ -396,6 +409,7 @@ static void cleanupmon(struct wl_listener *listener, void *data);
 static void cleanuplisteners(void);
 static void closemon(Monitor *m);
 static void commitlayersurfacenotify(struct wl_listener *listener, void *data);
+static void commitlocksurface(struct wl_listener *listener, void *data);
 static void commitnotify(struct wl_listener *listener, void *data);
 static void commitpopup(struct wl_listener *listener, void *data);
 static void createdecoration(struct wl_listener *listener, void *data);
@@ -414,14 +428,16 @@ static void createtabletpad(struct wlr_tablet_pad *pad);
 static void cursorconstrain(struct wlr_pointer_constraint_v1 *constraint);
 static void cursorframe(struct wl_listener *listener, void *data);
 static void cursorwarptohint(void);
+static void destroybackend(struct wl_listener *listener, void *data);
 static void destroydecoration(struct wl_listener *listener, void *data);
-static void destroydragicon(struct wl_listener *listener, void *data);
+static void destroydrag(struct wl_listener *listener, void *data);
 static void destroyidleinhibitor(struct wl_listener *listener, void *data);
 static void destroylayersurfacenotify(struct wl_listener *listener, void *data);
 static void destroylock(SessionLock *lock, int unlocked);
 static void destroylocksurface(struct wl_listener *listener, void *data);
 static void destroynotify(struct wl_listener *listener, void *data);
 static void destroypointerconstraint(struct wl_listener *listener, void *data);
+static void destroypopup(struct wl_listener *listener, void *data);
 static void destroysessionlock(struct wl_listener *listener, void *data);
 static void destroykeyboardgroup(struct wl_listener *listener, void *data);
 static Monitor *dirtomon(enum wlr_direction dir);
@@ -437,10 +453,11 @@ static void dwl_ipc_output_set_layout(struct wl_client *client, struct wl_resour
 static void dwl_ipc_output_set_tags(struct wl_client *client, struct wl_resource *resource, uint32_t tagmask, uint32_t toggle_tagset);
 static void dwl_ipc_output_release(struct wl_client *client, struct wl_resource *resource);
 static struct wlr_scene_blur *createblur(struct wlr_scene_tree *parent);
-static void focusclient(Client *c, int lift);
+static void focusclient(Client *c, LayerSurface *l, int lift);
 static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
 static Client *focustop(Monitor *m);
+static void forgetoffmons(void);
 static void fullscreennotify(struct wl_listener *listener, void *data);
 static void ghostframe(Client *c, Ghost *g);
 static void placeblur(Client *c);
@@ -468,6 +485,7 @@ static void mapnotify(struct wl_listener *listener, void *data);
 static void maximizenotify(struct wl_listener *listener, void *data);
 static void monocle(Monitor *m);
 static void motionabsolute(struct wl_listener *listener, void *data);
+static char **monoff(struct wlr_output *wlr_output);
 static void motionnotify(uint32_t time, struct wlr_input_device *device, double sx,
 		double sy, double sx_unaccel, double sy_unaccel);
 static void motionrelative(struct wl_listener *listener, void *data);
@@ -485,10 +503,12 @@ static int framedonetimer(void *data);
 static int powerfps(double ms);
 static int lateframe(void *data);
 static int nothingnew(Monitor *m, double ms);
+static void refocuspointer(void *data);
 static void rendermon(struct wl_listener *listener, void *data);
 static void requestdecorationmode(struct wl_listener *listener, void *data);
 static void requeststartdrag(struct wl_listener *listener, void *data);
 static void requestmonstate(struct wl_listener *listener, void *data);
+static void requestmove(struct wl_listener *listener, void *data);
 static void resize(Client *c, struct wlr_box geo, int interact);
 static void roundbuffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data);
 static int retag(Client *c, uint32_t tags);
@@ -502,6 +522,7 @@ static void setfullscreen(Client *c, int fullscreen);
 static void setlayout(const Arg *arg);
 static void setmfact(const Arg *arg);
 static void setmon(Client *c, Monitor *m, uint32_t newtags);
+static void setmonoff(struct wlr_output *wlr_output, int off);
 static void setpsel(struct wl_listener *listener, void *data);
 static void setsel(struct wl_listener *listener, void *data);
 static void setup(void);
@@ -552,7 +573,6 @@ static void unblocksigs(void);
 /* variables */
 static pid_t child_pid = -1;
 static int locked;
-static void *exclusive_focus;
 static Client *focused_client;
 static struct wl_display *dpy;
 static struct wl_event_loop *event_loop;
@@ -608,7 +628,10 @@ static struct wl_list mons;
 static Monitor *selmon;
 static int consumed[KEY_MAX + 1];
 
+static struct wl_array offmons; /* char *, names of outputs turned off by clients */
+
 /* global event handlers */
+static struct wl_listener backend_destroy = {.notify = destroybackend};
 static struct wl_listener cursor_axis = {.notify = axisnotify};
 static struct wl_listener cursor_button = {.notify = buttonpress};
 static struct wl_listener cursor_frame = {.notify = cursorframe};
@@ -640,6 +663,7 @@ static struct wl_listener request_set_sel = {.notify = setsel};
 static struct wl_listener request_set_cursor_shape = {.notify = setcursorshape};
 static struct wl_listener request_start_drag = {.notify = requeststartdrag};
 static struct wl_listener start_drag = {.notify = startdrag};
+static struct wl_listener drag_destroy = {.notify = destroydrag};
 static struct wl_listener new_session_lock = {.notify = locksession};
 static struct wl_listener session_active = {.notify = sessionactive};
 static struct wl_listener new_foreign_toplevel_capture_request = {.notify = capturerequest};
@@ -880,6 +904,7 @@ static int peeking; /* the pointer holds menu bar and title bar in a space */
 static int titletop(Client *c);
 #include "title.h"
 #include "space.h"
+#include "pertag.h"
 #include "genie.h"
 #include "dock.h"
 #include "edge.h"
@@ -1143,11 +1168,11 @@ placeshadow(Client *c)
 	 * window they would darken the neighbours, differently after every change of
 	 * the stacking order. Windows that overlap at rest keep their own. */
 	Monitor *m = c->mon;
-	int shared = m && !c->isfloating && !c->isfullscreen && m->lt[m->sellt]->arrange;
+	int shared = m && !c->isfloating && !c->isfullscreen && layoutof(c)->arrange;
 	int on = shadowblur > 0 && !c->isfullscreen && c->scene->node.enabled;
 
 	/* a pile of shadows in the same place would be black */
-	if (shared && m->lt[m->sellt]->arrange == monocle && !c->anim.out)
+	if (shared && layoutof(c)->arrange == monocle && !c->anim.out)
 		on = on && c == focustop(m);
 	wlr_scene_node_set_enabled(&c->shadow->node, on);
 	wlr_scene_node_reparent(&c->shadow->node, shared ? layers[LyrShadow] : c->scene);
@@ -1170,7 +1195,7 @@ placeblur(Client *c)
 
 	if (!c->blur->node.enabled)
 		return;
-	if (c->isfloating || !m->lt[m->sellt]->arrange)
+	if (c->isfloating || !layoutof(c)->arrange)
 		wl_list_for_each(o, &clients, link)
 			if (o != c && o->mon == m && o->scene->node.enabled
 					&& wlr_box_intersection(&b, &c->anim.cur, &o->anim.cur)) {
@@ -1312,7 +1337,7 @@ applybounds(Client *c, struct wlr_box *bbox)
 		c->geom.width = MAX(min.width + 2 * (int)c->bw, c->geom.width);
 		c->geom.height = MAX(min.height + 2 * (int)c->bw + c->th, c->geom.height);
 		/* Some clients set their max size to INT_MAX, which does not violate the
-		 * protocol but it's unnecesary, as they can set their max size to zero. */
+		 * protocol but it's unnecessary, as they can set their max size to zero. */
 		if (max.width > 0 && 2 * (int)c->bw <= INT_MAX - max.width) /* Checks for overflow */
 			c->geom.width = MIN(max.width + 2 * (int)c->bw, c->geom.width);
 		if (max.height > 0 && 2 * (int)c->bw + c->th <= INT_MAX - max.height) /* Checks for overflow */
@@ -1390,7 +1415,7 @@ layerof(Client *c)
 	/* Full screen windows and their dialogs on top. In the floating layout all
 	 * others share a layer, so that "real" floating ones are not always on top */
 	return c->isfullscreen || c->tags & SPACEMASK ? LyrFS
-		: c->isfloating && c->mon && c->mon->lt[c->mon->sellt]->arrange ? LyrFloat : LyrTile;
+		: c->isfloating && c->mon && layoutof(c)->arrange ? LyrFloat : LyrTile;
 }
 
 void
@@ -1398,6 +1423,7 @@ arrange(Monitor *m)
 {
 	Client *c;
 
+	tagsync(m);
 	if (!m->wlr_output->enabled)
 		return;
 
@@ -1491,10 +1517,7 @@ arrangelayers(Monitor *m)
 					l->layer_surface->current.keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE ||
 					!l->mapped)
 				continue;
-			/* Deactivate the focused client. */
-			focusclient(NULL, 0);
-			exclusive_focus = l;
-			client_notify_enter(l->layer_surface->surface, wlr_seat_get_keyboard(seat));
+			focusclient(NULL, l, 0);
 			return;
 		}
 	}
@@ -1513,16 +1536,18 @@ axisnotify(struct wl_listener *listener, void *data)
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
-	if (event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL)
-		adir = event->delta > 0 ? AxisDown : AxisUp;
-	else
-		adir = event->delta > 0 ? AxisRight : AxisLeft;
-	keyboard = wlr_seat_get_keyboard(seat);
-	mods = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
-	for (a = axes; a < END(axes); a++) {
-		if (CLEANMASK(mods) == CLEANMASK(a->mod) && adir == a->dir && a->func) {
-			a->func(&a->arg);
-			return;
+	if (!locked) {
+		if (event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL)
+			adir = event->delta > 0 ? AxisDown : AxisUp;
+		else
+			adir = event->delta > 0 ? AxisRight : AxisLeft;
+		keyboard = wlr_seat_get_keyboard(seat);
+		mods = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
+		for (a = axes; a < END(axes); a++) {
+			if (CLEANMASK(mods) == CLEANMASK(a->mod) && adir == a->dir && a->func) {
+				a->func(&a->arg);
+				return;
+			}
 		}
 	}
 
@@ -1530,6 +1555,16 @@ axisnotify(struct wl_listener *listener, void *data)
 	wlr_seat_pointer_notify_axis(seat,
 			event->time_msec, event->orientation, event->delta,
 			event->delta_discrete, event->source, event->relative_direction);
+}
+
+void
+beginmove(Client *c)
+{
+	grabc = c;
+	cursor_mode = CurMove;
+	grabcx = (int)round(cursor->x) - c->geom.x;
+	grabcy = (int)round(cursor->y) - c->geom.y;
+	wlr_cursor_set_xcursor(cursor, cursor_mgr, "all-scroll");
 }
 
 void
@@ -1557,7 +1592,7 @@ buttonpress(struct wl_listener *listener, void *data)
 		if (missionpress())
 			return;
 		if (event->button == BTN_LEFT && !CLEANMASK(mods) && (c = edgeat(&edges))) {
-			focusclient(c, 1);
+			focusclient(c, NULL, 1);
 			edgegrab(c, edges);
 			return;
 		}
@@ -1566,10 +1601,9 @@ buttonpress(struct wl_listener *listener, void *data)
 		   or a layer surface with on-demand keyboard interactivity */
 		xytonode(cursor->x, cursor->y, &under, &c, &l, NULL, NULL);
 		if (c && (!client_is_unmanaged(c) || client_wants_focus(c))) {
-			focusclient(c, 1);
+			focusclient(c, NULL, 1);
 		} else if (l && l->layer_surface->current.keyboard_interactive) {
-			focusclient(NULL, 0);
-			client_notify_enter(l->layer_surface->surface, wlr_seat_get_keyboard(seat));
+			focusclient(NULL, l, 0);
 		}
 
 		for (b = buttons; b < END(buttons); b++) {
@@ -1591,6 +1625,7 @@ buttonpress(struct wl_listener *listener, void *data)
 		/* If you released any buttons, we exit interactive move/resize mode. */
 		if (!locked && cursor_mode != CurNormal && cursor_mode != CurPressed) {
 			cursor_mode = CurNormal;
+			wlr_seat_pointer_notify_button(seat, event->time_msec, event->button, event->state);
 			/* Update the cursor */
 			wlr_seat_pointer_clear_focus(seat);
 			motionnotify(0, NULL, 0, 0, 0, 0);
@@ -1642,8 +1677,13 @@ checkidleinhibitor(struct wlr_surface *exclude)
 	wl_list_for_each(inhibitor, &idle_inhibit_mgr->inhibitors, link) {
 		struct wlr_surface *surface = wlr_surface_get_root_surface(inhibitor->surface);
 		struct wlr_scene_tree *tree = surface->data;
-		if (exclude != surface && (bypass_surface_visibility || (!tree
-				|| wlr_scene_node_coords(&tree->node, &unused_lx, &unused_ly)))) {
+		/* Only one inhibitor is being destroyed: its surface may have others */
+		if (exclude == inhibitor->surface) {
+			exclude = NULL;
+			continue;
+		}
+		if (bypass_surface_visibility || (!tree
+				|| wlr_scene_node_coords(&tree->node, &unused_lx, &unused_ly))) {
 			inhibited = 1;
 			break;
 		}
@@ -1655,6 +1695,8 @@ checkidleinhibitor(struct wlr_surface *exclude)
 void
 cleanup(void)
 {
+	char **name;
+
 	cleanuplisteners();
 #ifdef XWAYLAND
 	wlr_xwayland_destroy(xwayland);
@@ -1674,7 +1716,12 @@ cleanup(void)
 
 	/* If it's not destroyed manually, it will cause a use-after-free of wlr_seat.
 	 * Destroy it until it's fixed on the wlroots side */
-	wlr_backend_destroy(backend);
+	if (backend)
+		wlr_backend_destroy(backend);
+
+	wl_array_for_each(name, &offmons)
+		free(*name);
+	wl_array_release(&offmons);
 
 	wl_display_destroy(dpy);
 	/* Destroy after the wayland display (when the monitors are already destroyed)
@@ -1689,27 +1736,40 @@ cleanupmon(struct wl_listener *listener, void *data)
 	LayerSurface *l, *tmp;
 	Ghost *g, *gtmp;
 	Genie *ge, *getmp;
+	struct wlr_virtual_pointer_v1 *pointer;
 	size_t i;
 
 	DwlIpcOutput *ipc_output, *ipc_output_tmp;
-	wl_list_for_each_safe(ipc_output, ipc_output_tmp, &m->dwl_ipc_outputs, link)
-		wl_resource_destroy(ipc_output->resource);
 
-	wl_list_for_each_safe(g, gtmp, &ghosts, link)
-		if (g->mon == m)
-			ghostdestroy(g);
-	wl_list_for_each_safe(ge, getmp, &genies, link)
-		if (ge->mon == m)
-			genieend(ge);
+	/* The bar still owns these: only cut them off, it releases them itself */
+	wl_list_for_each_safe(ipc_output, ipc_output_tmp, &m->dwl_ipc_outputs, link) {
+		wl_resource_set_user_data(ipc_output->resource, NULL);
+		wl_list_remove(&ipc_output->link);
+		free(ipc_output);
+	}
 
-	wl_event_source_remove(m->latetimer);
-	wl_event_source_remove(m->donetimer);
+	/* wlr_cursor doesn't forget the output of the devices mapped to it */
+	wl_list_for_each(pointer, &virtual_pointer_mgr->virtual_pointers, link) {
+		if (pointer->pointer.base.data == m->wlr_output)
+			wlr_cursor_map_input_to_output(cursor, &pointer->pointer.base, NULL);
+	}
+
+	/* Destroy the scene output first: a client that the layer surfaces
+	 * destroyed below uncover would be sent wl_surface.enter for it */
+	wlr_scene_output_destroy(m->scene_output);
 
 	/* m->layers[i] are intentionally not unlinked */
 	for (i = 0; i < LENGTH(m->layers); i++) {
 		wl_list_for_each_safe(l, tmp, &m->layers[i], link)
 			wlr_layer_surface_v1_destroy(l->layer_surface);
 	}
+	/* after the layer surfaces: they leave ghosts as well */
+	wl_list_for_each_safe(g, gtmp, &ghosts, link)
+		if (g->mon == m)
+			ghostdestroy(g);
+	wl_list_for_each_safe(ge, getmp, &genies, link)
+		if (ge->mon == m)
+			genieend(ge);
 
 	wl_list_remove(&m->destroy.link);
 	wl_list_remove(&m->frame.link);
@@ -1719,10 +1779,11 @@ cleanupmon(struct wl_listener *listener, void *data)
 		destroylocksurface(&m->destroy_lock_surface, NULL);
 	m->wlr_output->data = NULL;
 	wlr_output_layout_remove(output_layout, m->wlr_output);
-	wlr_scene_output_destroy(m->scene_output);
 
 	closemon(m);
 	wl_event_source_remove(m->docktimer);
+	wl_event_source_remove(m->latetimer);
+	wl_event_source_remove(m->donetimer);
 	wlr_scene_node_destroy(&m->wallblur->node);
 	free(m);
 }
@@ -1747,6 +1808,7 @@ cleanuplisteners(void)
 	wl_list_remove(&new_idle_inhibitor.link);
 	wl_list_remove(&layout_change.link);
 	wl_list_remove(&new_input_device.link);
+	wl_list_remove(&backend_destroy.link);
 	wl_list_remove(&new_virtual_keyboard.link);
 	wl_list_remove(&new_virtual_pointer.link);
 	wl_list_remove(&new_pointer_constraint.link);
@@ -1770,8 +1832,10 @@ cleanuplisteners(void)
 		wl_list_remove(&session_active.link);
 	wl_list_remove(&new_foreign_toplevel_capture_request.link);
 #ifdef XWAYLAND
-	wl_list_remove(&new_xwayland_surface.link);
-	wl_list_remove(&xwayland_ready.link);
+	if (xwayland) {
+		wl_list_remove(&new_xwayland_surface.link);
+		wl_list_remove(&xwayland_ready.link);
+	}
 #endif
 }
 
@@ -1781,31 +1845,29 @@ closemon(Monitor *m)
 	/* update selmon if needed and
 	 * move closed monitor's clients to the focused one */
 	Client *c;
-	int i = 0, nmons = wl_list_length(&mons);
+	Monitor *o;
+	int i;
 
 	missionkill();
-	if (!nmons) {
+	if (m == selmon || wl_list_empty(&mons)) {
 		selmon = NULL;
-	} else if (m == selmon) {
-		do /* don't switch to disabled mons */
-			selmon = wl_container_of(mons.next, selmon, link);
-		while (!selmon->wlr_output->enabled && i++ < nmons);
-
-		if (!selmon->wlr_output->enabled)
-			selmon = NULL;
+		wl_list_for_each(o, &mons, link) {
+			/* don't switch to disabled mons */
+			if (o->wlr_output->enabled) {
+				selmon = o;
+				break;
+			}
+		}
 	}
 
 	wl_list_for_each(c, &clients, link) {
-		if (c->isfloating && c->geom.x > m->m.width)
-			resize(c, (struct wlr_box){.x = c->geom.x - m->w.width, .y = c->geom.y,
-					.width = c->geom.width, .height = c->geom.height}, 0);
 		if (c->mon == m)
 			setmon(c, selmon, c->tags);
 	}
 	for (i = 0; i < 2; i++) /* the spaces went along */
 		if (m->tagset[i] & SPACEMASK && !((c = spaceowner(m->tagset[i])) && (c->mon == m || !c->mon)))
 			m->tagset[i] = 1;
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selmon), NULL, 1);
 	printstatus();
 }
 
@@ -1828,11 +1890,6 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 		l->layer_surface->current = old_state;
 		return;
 	}
-
-	if (layer_surface == exclusive_focus
-			&& layer_surface->current.keyboard_interactive !=
-				ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
-		exclusive_focus = NULL;
 
 	if (layer_surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
 		wlr_scene_optimized_blur_mark_dirty(l->mon->wallblur);
@@ -1869,6 +1926,7 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 	if (layer_surface->current.committed == 0 && l->mapped == layer_surface->surface->mapped)
 		return;
 	l->mapped = layer_surface->surface->mapped;
+	wlr_scene_node_set_enabled(&l->scene->node, l->mapped);
 
 	if (scene_layer != l->scene->node.parent) {
 		wlr_scene_node_reparent(&l->scene->node, scene_layer);
@@ -1880,6 +1938,27 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 
 	arrangelayers(l->mon);
 	spacebar(l->mon);
+	/* A layer surface that no longer wants the keyboard gives it back */
+	if (layer_surface->surface == seat->keyboard_state.focused_surface
+			&& !layer_surface->current.keyboard_interactive)
+		focusclient(focustop(selmon), NULL, 1);
+	/* Give pointer focus to a surface mapped under the cursor without waiting
+	 * for the cursor to move, once the scene graph has handled this commit */
+	wl_event_loop_add_idle(event_loop, refocuspointer, NULL);
+}
+
+void
+commitlocksurface(struct wl_listener *listener, void *data)
+{
+	Monitor *m = wl_container_of(listener, m, commit_lock_surface);
+
+	if (!m->lock_surface->surface->mapped)
+		return;
+
+	wl_list_remove(&m->commit_lock_surface.link);
+	wl_list_init(&m->commit_lock_surface.link);
+
+	motionnotify(0, NULL, 0, 0, 0, 0);
 }
 
 void
@@ -1925,6 +2004,7 @@ commitpopup(struct wl_listener *listener, void *data)
 {
 	struct wlr_surface *surface = data;
 	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(surface);
+	Popup *p = wl_container_of(listener, p, commit);
 	LayerSurface *l = NULL;
 	Client *c = NULL;
 	struct wlr_box box;
@@ -1936,18 +2016,21 @@ commitpopup(struct wl_listener *listener, void *data)
 	type = toplevel_from_wlr_surface(popup->base->surface, &c, &l);
 	if (!popup->parent || type < 0)
 		return;
-	popup->base->surface->data = wlr_scene_xdg_surface_create(
-			popup->parent->data, popup->base);
-	if ((l && !l->mon) || (c && !c->mon)) {
+	/* The parent has no scene tree until it is mapped (a toplevel) or has
+	 * made its initial commit (a popup) */
+	if (!popup->parent->data || (l && !l->mon) || (c && !c->mon)) {
 		wlr_xdg_popup_destroy(popup);
 		return;
 	}
+	popup->base->surface->data = wlr_scene_xdg_surface_create(c && popup->parent
+			== client_surface(c) ? c->popups : popup->parent->data, popup->base);
 	box = type == LayerShell ? l->mon->m : c->mon->w;
-	box.x -= (type == LayerShell ? l->scene->node.x : c->geom.x);
-	box.y -= (type == LayerShell ? l->scene->node.y : c->geom.y + (int)c->bw + c->th);
+	box.x -= (type == LayerShell ? l->scene->node.x
+			: c->geom.x + (int)c->bw - c->surface.xdg->geometry.x);
+	box.y -= (type == LayerShell ? l->scene->node.y
+			: c->geom.y + (int)c->bw + c->th - c->surface.xdg->geometry.y);
 	wlr_xdg_popup_unconstrain_from_box(popup, &box);
-	wl_list_remove(&listener->link);
-	free(listener);
+	destroypopup(&p->destroy, NULL);
 }
 
 void
@@ -1967,7 +2050,8 @@ void
 createidleinhibitor(struct wl_listener *listener, void *data)
 {
 	struct wlr_idle_inhibitor_v1 *idle_inhibitor = data;
-	LISTEN_STATIC(&idle_inhibitor->events.destroy, destroyidleinhibitor);
+	struct wl_listener *destroy = ecalloc(1, sizeof(*destroy));
+	LISTEN(&idle_inhibitor->events.destroy, destroy, destroyidleinhibitor);
 
 	checkidleinhibitor(NULL);
 }
@@ -2081,6 +2165,7 @@ createlocksurface(struct wl_listener *listener, void *data)
 	wlr_session_lock_surface_v1_configure(lock_surface, m->m.width, m->m.height);
 
 	LISTEN(&lock_surface->events.destroy, &m->destroy_lock_surface, destroylocksurface);
+	LISTEN(&lock_surface->surface->events.commit, &m->commit_lock_surface, commitlocksurface);
 
 	if (m == selmon)
 		client_notify_enter(lock_surface->surface, wlr_seat_get_keyboard(seat));
@@ -2119,7 +2204,7 @@ createmon(struct wl_listener *listener, void *data)
 			m->mfact = r->mfact;
 			m->nmaster = r->nmaster;
 			m->lt[0] = r->lt;
-			m->lt[1] = &layouts[LENGTH(layouts) > 1 && r->lt != &layouts[1]];
+			taginit(m);
 			strncpy(m->ltsymbol, m->lt[m->sellt]->symbol, LENGTH(m->ltsymbol));
 			wlr_output_state_set_scale(&state, r->scale);
 			wlr_output_state_set_transform(&state, r->rr);
@@ -2131,8 +2216,6 @@ createmon(struct wl_listener *listener, void *data)
 	 * monitor supports only a specific set of modes. We just pick the
 	 * monitor's preferred mode; a more sophisticated compositor would let
 	 * the user configure it. */
-	wlr_output_state_set_mode(&state, wlr_output_preferred_mode(wlr_output));
-
 	/* Set up event listeners */
 	m->donetimer = wl_event_loop_add_timer(event_loop, framedonetimer, m);
 	m->docktimer = wl_event_loop_add_timer(event_loop, docktimer, m);
@@ -2141,7 +2224,13 @@ createmon(struct wl_listener *listener, void *data)
 	LISTEN(&wlr_output->events.destroy, &m->destroy, cleanupmon);
 	LISTEN(&wlr_output->events.request_state, &m->request_state, requestmonstate);
 
-	wlr_output_state_set_enabled(&state, 1);
+	/* Some monitors disconnect when they are turned off and reconnect shortly
+	 * after, so keep outputs that were turned off disabled. */
+	if (!monoff(wlr_output)) {
+		if (!(state.committed & WLR_OUTPUT_STATE_MODE))
+			wlr_output_state_set_mode(&state, wlr_output_preferred_mode(wlr_output));
+		wlr_output_state_set_enabled(&state, 1);
+	}
 	wlr_output_commit_state(wlr_output, &state);
 	wlr_output_state_finish(&state);
 
@@ -2159,6 +2248,12 @@ createmon(struct wl_listener *listener, void *data)
 	 * output (such as DPI, scale factor, manufacturer, etc).
 	 */
 	m->scene_output = wlr_scene_output_create(scene, wlr_output);
+
+	if (!wlr_output->enabled) {
+		updatemons(NULL, NULL);
+		return;
+	}
+
 	if (m->m.x == -1 && m->m.y == -1)
 		wlr_output_layout_add_auto(output_layout, wlr_output);
 	else
@@ -2185,6 +2280,7 @@ createnotify(struct wl_listener *listener, void *data)
 	LISTEN(&toplevel->events.destroy, &c->destroy, destroynotify);
 	LISTEN(&toplevel->events.request_fullscreen, &c->fullscreen, fullscreennotify);
 	LISTEN(&toplevel->events.request_maximize, &c->maximize, maximizenotify);
+	LISTEN(&toplevel->events.request_move, &c->move, requestmove);
 	LISTEN(&toplevel->events.set_title, &c->set_title, updatetitle);
 }
 
@@ -2247,8 +2343,12 @@ createpopup(struct wl_listener *listener, void *data)
 	/* This event is raised when a client (either xdg-shell or layer-shell)
 	 * creates a new popup. */
 	struct wlr_xdg_popup *popup = data;
-	LISTEN_STATIC(&popup->base->surface->events.commit, commitpopup);
-}void
+	Popup *p = ecalloc(1, sizeof(*p));
+	LISTEN(&popup->base->surface->events.commit, &p->commit, commitpopup);
+	LISTEN(&popup->events.destroy, &p->destroy, destroypopup);
+}
+
+void
 createtablet(struct wlr_tablet *tablet)
 {
 	wlr_cursor_attach_input_device(cursor, &tablet->base);
@@ -2333,14 +2433,17 @@ tablettoolproximity(struct wl_listener *listener, void *data)
 void
 cursorconstrain(struct wlr_pointer_constraint_v1 *constraint)
 {
-	if (active_constraint == constraint)
+	struct wlr_pointer_constraint_v1 *old = active_constraint;
+	if (old == constraint)
 		return;
 
-	if (active_constraint)
-		wlr_pointer_constraint_v1_send_deactivated(active_constraint);
-
+	/* Set first: deactivating a oneshot constraint destroys it, and
+	 * destroypointerconstraint() would warp the cursor back to its hint */
 	active_constraint = constraint;
-	wlr_pointer_constraint_v1_send_activated(constraint);
+	if (old)
+		wlr_pointer_constraint_v1_send_deactivated(old);
+	if (constraint)
+		wlr_pointer_constraint_v1_send_activated(constraint);
 }
 
 void
@@ -2369,6 +2472,21 @@ cursorwarptohint(void)
 }
 
 void
+destroybackend(struct wl_listener *listener, void *data)
+{
+	/* wlroots destroys the backend itself when the session goes away (e.g.
+	 * seatd stopped at shutdown), and asserts that its listeners are gone */
+	wl_list_remove(&new_output.link);
+	wl_list_init(&new_output.link);
+	wl_list_remove(&new_input_device.link);
+	wl_list_init(&new_input_device.link);
+	wl_list_remove(&backend_destroy.link);
+	wl_list_init(&backend_destroy.link);
+	backend = NULL;
+	quit(NULL);
+}
+
+void
 destroydecoration(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, destroy_decoration);
@@ -2379,13 +2497,17 @@ destroydecoration(struct wl_listener *listener, void *data)
 }
 
 void
-destroydragicon(struct wl_listener *listener, void *data)
+destroydrag(struct wl_listener *listener, void *data)
 {
-	/* Focus enter isn't sent during drag, so refocus the focused node. */
-	focusclient(focustop(selmon), 1);
+	Client *c = NULL;
+
+	/* Focus enter isn't sent during drag, so the focus didn't follow the
+	 * pointer: give it now to the client the drag ended on */
+	if (sloppyfocus)
+		xytonode(cursor->x, cursor->y, NULL, &c, NULL, NULL, NULL);
+	focusclient(c && !client_is_unmanaged(c) ? c : focustop(selmon), NULL, 1);
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	wl_list_remove(&listener->link);
-	free(listener);
 }
 
 void
@@ -2393,7 +2515,7 @@ destroyidleinhibitor(struct wl_listener *listener, void *data)
 {
 	/* `data` is the wlr_surface of the idle inhibitor being destroyed,
 	 * at this point the idle inhibitor is still in the list of the manager */
-	checkidleinhibitor(wlr_surface_get_root_surface(data));
+	checkidleinhibitor(data);
 	wl_list_remove(&listener->link);
 	free(listener);
 }
@@ -2409,19 +2531,29 @@ destroylayersurfacenotify(struct wl_listener *listener, void *data)
 	wl_list_remove(&l->surface_commit.link);
 	wlr_scene_node_destroy(&l->scene->node);
 	wlr_scene_node_destroy(&l->popups->node);
+	/* The wl_surface can outlive its role, e.g. with an idle inhibitor */
+	l->layer_surface->surface->data = NULL;
 	free(l);
 }
 
 void
 destroylock(SessionLock *lock, int unlock)
 {
+	Monitor *m;
+
 	wlr_seat_keyboard_notify_clear_focus(seat);
 	if ((locked = !unlock))
 		goto destroy;
 
 	wlr_scene_node_set_enabled(&locked_bg->node, 0);
+	/* The lock surfaces are destroyed after this: don't give them the pointer */
+	wlr_scene_node_set_enabled(&lock->scene->node, 0);
 
-	focusclient(focustop(selmon), 0);
+	/* Give the keyboard back to a layer surface that wants it exclusively,
+	 * which focusclient() then leaves it to */
+	wl_list_for_each(m, &mons, link)
+		arrangelayers(m);
+	focusclient(focustop(selmon), NULL, 0);
 	motionnotify(0, NULL, 0, 0, 0, 0);
 
 destroy:
@@ -2441,19 +2573,28 @@ destroylocksurface(struct wl_listener *listener, void *data)
 	struct wlr_session_lock_surface_v1 *surface, *lock_surface = m->lock_surface;
 
 	m->lock_surface = NULL;
+	lock_surface->surface->data = NULL;
 	wl_list_remove(&m->destroy_lock_surface.link);
+	wl_list_remove(&m->commit_lock_surface.link);
 
 	if (lock_surface->surface != seat->keyboard_state.focused_surface)
 		return;
 
-	if (locked && cur_lock && !wl_list_empty(&cur_lock->surfaces)) {
-		surface = wl_container_of(cur_lock->surfaces.next, surface, link);
-		client_notify_enter(surface->surface, wlr_seat_get_keyboard(seat));
-	} else if (!locked) {
-		focusclient(focustop(selmon), 1);
-	} else {
-		wlr_seat_keyboard_clear_focus(seat);
+	if (!locked) {
+		focusclient(focustop(selmon), NULL, 1);
+		return;
 	}
+
+	/* The surface being destroyed is still in the list */
+	if (cur_lock) {
+		wl_list_for_each(surface, &cur_lock->surfaces, link) {
+			if (surface != lock_surface) {
+				client_notify_enter(surface->surface, wlr_seat_get_keyboard(seat));
+				return;
+			}
+		}
+	}
+	wlr_seat_keyboard_clear_focus(seat);
 }
 
 void
@@ -2479,6 +2620,7 @@ destroynotify(struct wl_listener *listener, void *data)
 		wl_list_remove(&c->map.link);
 		wl_list_remove(&c->unmap.link);
 		wl_list_remove(&c->maximize.link);
+		wl_list_remove(&c->move.link);
 		if (c->decoration) {
 			wl_list_remove(&c->set_decoration_mode.link);
 			wl_list_remove(&c->destroy_decoration.link);
@@ -2499,6 +2641,15 @@ destroypointerconstraint(struct wl_listener *listener, void *data)
 
 	wl_list_remove(&pointer_constraint->destroy.link);
 	free(pointer_constraint);
+}
+
+void
+destroypopup(struct wl_listener *listener, void *data)
+{
+	Popup *p = wl_container_of(listener, p, destroy);
+	wl_list_remove(&p->commit.link);
+	wl_list_remove(&p->destroy.link);
+	free(p);
 }
 
 void
@@ -2563,10 +2714,15 @@ void
 dwl_ipc_manager_get_output(struct wl_client *client, struct wl_resource *resource, uint32_t id, struct wl_resource *output)
 {
 	DwlIpcOutput *ipc_output;
-	Monitor *monitor = wlr_output_from_resource(output)->data;
+	struct wlr_output *o = wlr_output_from_resource(output);
+	Monitor *monitor = o ? o->data : NULL;
 	struct wl_resource *output_resource = wl_resource_create(client, &zdwl_ipc_output_v2_interface, wl_resource_get_version(resource), id);
 	if (!output_resource)
 		return;
+	if (!monitor) { /* unplugged a moment ago */
+		wl_resource_set_implementation(output_resource, &dwl_output_implementation, NULL, dwl_ipc_output_destroy);
+		return;
+	}
 
 	ipc_output = ecalloc(1, sizeof(*ipc_output));
 	ipc_output->resource = output_resource;
@@ -2586,6 +2742,8 @@ static void
 dwl_ipc_output_destroy(struct wl_resource *resource)
 {
 	DwlIpcOutput *ipc_output = wl_resource_get_user_data(resource);
+	if (!ipc_output) /* its monitor is gone */
+		return;
 	wl_list_remove(&ipc_output->link);
 	free(ipc_output);
 }
@@ -2681,8 +2839,8 @@ dwl_ipc_output_set_client_tags(struct wl_client *client, struct wl_resource *res
 
 	selected_client->tags = newtags;
 	if (selmon == monitor)
-		focusclient(focustop(monitor), 1);
-	arrange(selmon);
+		focusclient(focustop(monitor), NULL, 1);
+	arrange(monitor);
 	printstatus();
 }
 
@@ -2730,8 +2888,9 @@ dwl_ipc_output_set_tags(struct wl_client *client, struct wl_resource *resource, 
 		monitor->seltags ^= 1;
 
 	monitor->tagset[monitor->seltags] = newtags;
+	tagsync(monitor);
 	if (selmon == monitor)
-		focusclient(focustop(monitor), 1);
+		focusclient(focustop(monitor), NULL, 1);
 	arrange(monitor);
 	slideview(monitor, old, right); /* clicks in the bar slide like the keys do */
 	printstatus();
@@ -2744,9 +2903,9 @@ dwl_ipc_output_release(struct wl_client *client, struct wl_resource *resource)
 }
 
 void
-focusclient(Client *c, int lift)
+focusclient(Client *c, LayerSurface *l, int lift)
 {
-	struct wlr_surface *old = seat->keyboard_state.focused_surface;
+	struct wlr_surface *surface, *old = seat->keyboard_state.focused_surface;
 	int unused_lx, unused_ly, old_client_type;
 	Client *old_c = NULL;
 	LayerSurface *old_l = NULL;
@@ -2769,9 +2928,6 @@ focusclient(Client *c, int lift)
 			wlr_xdg_popup_destroy(popup);
 	}
 
-	if (old_c && old_c == exclusive_focus && client_wants_focus(old_c))
-		exclusive_focus = NULL;
-
 	/* Put the new client atop the focus stack and select its monitor */
 	if (c && !client_is_unmanaged(c)) {
 		wl_list_remove(&c->flink);
@@ -2781,14 +2937,15 @@ focusclient(Client *c, int lift)
 
 		/* Don't change border color if there is an exclusive focus or we are
 		 * handling a drag operation */
-		if (!exclusive_focus && !seat->drag)
+		if (!(old_l && old_l->layer_surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
+				&& !seat->drag)
 			client_set_border_color(c, focuscolor);
 	}
 
 	/* If an overlay is focused, don't focus or activate the client,
 	 * but only update its position in fstack to render its border with focuscolor
 	 * and focus it after the overlay is closed. */
-	if (old && (!c || client_surface(c) != old)
+	if (!l && old && (!c || client_surface(c) != old)
 			&& old_client_type == LayerShell && wlr_scene_node_coords(
 				&old_l->scene->node, &unused_lx, &unused_ly)
 			&& old_l->layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP
@@ -2805,23 +2962,22 @@ focusclient(Client *c, int lift)
 	}
 	printstatus();
 
-	if (!c) {
+	if (!c && !l) {
 		/* With no client, all we have left is to clear focus */
 		input_method_relay_set_focus(input_method_relay, NULL);
 		wlr_seat_keyboard_notify_clear_focus(seat);
 		return;
 	}
 
-	/* Change cursor surface */
+	surface = c ? client_surface(c) : l->layer_surface->surface;
+	input_method_relay_set_focus(input_method_relay, surface);
+	client_notify_enter(surface, wlr_seat_get_keyboard(seat));
+
+	if (l)
+		return;
+
+	client_activate_surface(surface, 1);
 	motionnotify(0, NULL, 0, 0, 0, 0);
-
-	input_method_relay_set_focus(input_method_relay, client_surface(c));
-
-	/* Have a client, so focus its top-level wlr_surface */
-	client_notify_enter(client_surface(c), wlr_seat_get_keyboard(seat));
-
-	/* Activate the new client */
-	client_activate_surface(client_surface(c), 1);
 
 	if (!client_is_unmanaged(c))
 		focused_client = c;
@@ -2831,12 +2987,14 @@ void
 focusmon(const Arg *arg)
 {
 	int i = 0, nmons = wl_list_length(&mons);
+	if (!selmon)
+		return;
 	if (nmons) {
 		do /* don't switch to disabled mons */
 			selmon = dirtomon(arg->i);
 		while (!selmon->wlr_output->enabled && i++ < nmons);
 	}
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selmon), NULL, 1);
 }
 
 void
@@ -2862,7 +3020,7 @@ focusstack(const Arg *arg)
 		}
 	}
 	/* If only one client is visible on selmon, then c == sel */
-	focusclient(c, 1);
+	focusclient(c, NULL, 1);
 }
 
 /* We probably should change the name of this: it sounds like it
@@ -2871,12 +3029,34 @@ focusstack(const Arg *arg)
 Client *
 focustop(Monitor *m)
 {
+	/* Not the full screen window first, as upstream does: all that shares its
+	 * space (dialogs, scratchpads, satty) lies above it */
 	Client *c;
 	wl_list_for_each(c, &fstack, flink) {
 		if (VISIBLEON(c, m))
 			return c;
 	}
 	return NULL;
+}
+
+void
+forgetoffmons(void)
+{
+	/* Forget the outputs that were unplugged while off, or they would stay
+	 * off when plugged in again */
+	char **name, **kept = offmons.data;
+	Monitor *m;
+
+	wl_array_for_each(name, &offmons) {
+		wl_list_for_each(m, &mons, link)
+			if (!strcmp(*name, m->wlr_output->name))
+				break;
+		if (&m->link != &mons)
+			*kept++ = *name;
+		else
+			free(*name);
+	}
+	offmons.size = (char *)kept - (char *)offmons.data;
 }
 
 void
@@ -3014,7 +3194,8 @@ keypress(struct wl_listener *listener, void *data)
 		for (int i = 0; i < 2; i++) {
 			const Key *key = keybinding(group->mods, group->keysyms[i]);
 			if (key) {
-				consumed[event->keycode] = 1;
+				if (event->keycode < LENGTH(consumed))
+					consumed[event->keycode] = 1;
 				key->func(&key->arg);
 				handled = 1;
 				break;
@@ -3045,14 +3226,17 @@ keypress(struct wl_listener *listener, void *data)
 	else
 		wl_event_source_timer_update(group->key_repeat_source, 0);
 
-	if (handled || input_method_keyboard_grab_forward_key(group, event))
+	if (handled)
 		return;
 
-	if (consumed[event->keycode]) {
+	if (event->keycode < LENGTH(consumed) && consumed[event->keycode]) {
 		if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED)
 			consumed[event->keycode] = 0;
 		return; /* Don't pass to the client the release event of a handled key-press */
 	}
+
+	if (input_method_keyboard_grab_forward_key(group, event))
+		return;
 	wlr_seat_set_keyboard(seat, &group->wlr_group->keyboard);
 	/* Pass unhandled keycodes along to the client. */
 	wlr_seat_keyboard_notify_key(seat, event->time_msec,
@@ -3102,7 +3286,9 @@ int
 keyrepeat(void *data)
 {
 	KeyboardGroup *group = data;
-	if (group->wlr_group->keyboard.repeat_info.rate <= 0)
+	/* a vt switch takes the keyboard mid-press and the release never arrives */
+	if (locked || group->wlr_group->keyboard.repeat_info.rate <= 0
+			|| (session && !session->active))
 		return 0;
 
 	wl_event_source_timer_update(group->key_repeat_source,
@@ -3139,11 +3325,24 @@ locksession(struct wl_listener *listener, void *data)
 		return;
 	}
 	lock = session_lock->data = ecalloc(1, sizeof(*lock));
-	focusclient(NULL, 0);
+	/* The keyboard grab of a popup or of a drag would keep the focus from
+	 * changing, and focusclient() leaves it to a layer surface that has it
+	 * exclusively */
+	wlr_seat_keyboard_end_grab(seat);
+	focusclient(NULL, NULL, 0);
+	input_method_relay_set_focus(input_method_relay, NULL);
+	wlr_seat_keyboard_notify_clear_focus(seat);
 
 	lock->scene = wlr_scene_tree_create(layers[LyrBlock]);
 	cur_lock = lock->lock = session_lock;
 	locked = 1;
+
+	/* Cancel any interactive move/resize and take the pointer focus away
+	 * from the clients below the lock screen */
+	cursor_mode = CurNormal;
+	grabc = NULL;
+	titlepress = NULL;
+	motionnotify(0, NULL, 0, 0, 0, 0);
 
 	LISTEN(&session_lock->events.new_surface, &lock->new_surface, createlocksurface);
 	LISTEN(&session_lock->events.destroy, &lock->destroy, destroysessionlock);
@@ -3180,10 +3379,8 @@ mapnotify(struct wl_listener *listener, void *data)
 		/* Unmanaged clients always are floating */
 		wlr_scene_node_reparent(&c->scene->node, layers[LyrUnmanaged]);
 		wlr_scene_node_set_position(&c->scene->node, c->geom.x, c->geom.y);
-		if (client_wants_focus(c)) {
-			focusclient(c, 1);
-			exclusive_focus = c;
-		}
+		if (client_wants_focus(c))
+			focusclient(c, NULL, 1);
 		return;
 	}
 
@@ -3202,11 +3399,15 @@ mapnotify(struct wl_listener *listener, void *data)
 	wlr_scene_node_lower_to_bottom(&c->shadow->node);
 
 	titlecreate(c);
+	c->popups = wlr_scene_tree_create(c->scene); /* above the title bar */
 
 	/* Initialize client geometry with room for border and title bar */
 	c->th = titleheight(c);
 	c->geom.width += 2 * c->bw;
-	c->geom.height += 2 * c->bw + c->th;
+	c->geom.height += 2 * c->bw + (c->isfullscreen ? titlepx : c->th);
+	/* X11 clients set the fullscreen state before mapping, with no request */
+	if (client_is_x11(c))
+		c->isfullscreen = client_wants_fullscreen(c);
 
 	/* Insert this client into client lists. */
 	if (clients.prev)
@@ -3220,12 +3421,10 @@ mapnotify(struct wl_listener *listener, void *data)
 	c->foreign_toplevel_handle->data = c;
 	dockadd(c);
 	c->image_capture_scene = wlr_scene_create();
-	if (c->type == XDGShell)
-		c->capture.image_capture_tree = wlr_scene_xdg_surface_create(&c->image_capture_scene->tree, c->surface.xdg);
-#ifdef XWAYLAND
-	else
-		c->capture.image_capture_scene_surface = wlr_scene_surface_create(&c->image_capture_scene->tree, c->surface.xwayland->surface);
-#endif
+	c->image_capture_scene->restack_xwayland_surfaces = 0;
+	c->image_capture_tree = c->type == XDGShell
+			? wlr_scene_xdg_surface_create(&c->image_capture_scene->tree, c->surface.xdg)
+			: wlr_scene_subsurface_tree_create(&c->image_capture_scene->tree, client_surface(c));
 
 
 	/* Set initial monitor, tags, floating status, and focus:
@@ -3234,25 +3433,29 @@ mapnotify(struct wl_listener *listener, void *data)
 	 * If there is no parent, apply rules */
 	if ((p = client_get_parent(c))) {
 		c->isfloating = 1;
-		setmon(c, p->mon, p->tags);
+		/* An unmanaged parent has no monitor */
+		setmon(c, p->mon ? p->mon : selmon, p->tags);
 	} else {
 		applyrules(c);
 	}
-	/* alwayscenter, in the floating layout too */
-	if (c->mon && (c->isfloating || !c->mon->lt[c->mon->sellt]->arrange)) {
-		if (c->geom.width > c->mon->w.width * 4 / 5 && c->geom.height > c->mon->w.height * 4 / 5) {
-			c->geom.width = (int)(c->mon->w.width * floatw);
-			c->geom.height = (int)(c->mon->w.height * floath);
+	/* alwayscenter, in the floating layout too. A window that starts full screen
+	 * gets this place once it leaves full screen */
+	if (c->mon && (c->isfloating || !layoutof(c)->arrange)) {
+		struct wlr_box *g = c->isfullscreen ? &c->prev : &c->geom;
+		if (g->width > c->mon->w.width * 4 / 5 && g->height > c->mon->w.height * 4 / 5) {
+			g->width = (int)(c->mon->w.width * floatw);
+			g->height = (int)(c->mon->w.height * floath);
 		}
-		c->geom.x = c->mon->w.x + (c->mon->w.width - c->geom.width) / 2;
-		c->geom.y = c->mon->w.y + (c->mon->w.height - c->geom.height) / 2;
+		g->x = c->mon->w.x + (c->mon->w.width - g->width) / 2;
+		g->y = c->mon->w.y + (c->mon->w.height - g->height) / 2;
 		c->iscentered = 1;
 		/* popups of the bar hang under its right end */
 		if (client_get_instance(c) && !strcmp(client_get_instance(c), "barpop")) {
-			c->geom.x = c->mon->w.x + c->mon->w.width - c->geom.width - 8;
-			c->geom.y = c->mon->w.y + 6;
+			g->x = c->mon->w.x + c->mon->w.width - g->width - 8;
+			g->y = c->mon->w.y + 6;
 		}
-		resize(c, c->geom, 0);
+		if (!c->isfullscreen)
+			resize(c, c->geom, 0);
 	}
 	animopen(c);
 	printstatus();
@@ -3317,6 +3520,17 @@ motionabsolute(struct wl_listener *listener, void *data)
 	motionnotify(event->time_msec, &event->pointer->base, dx, dy, dx, dy);
 }
 
+char **
+monoff(struct wlr_output *wlr_output)
+{
+	char **name;
+	wl_array_for_each(name, &offmons) {
+		if (!strcmp(*name, wlr_output->name))
+			return name;
+	}
+	return NULL;
+}
+
 void
 motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double dy,
 		double dx_unaccel, double dy_unaccel)
@@ -3327,20 +3541,6 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 	Client *c = NULL, *w = NULL;
 	LayerSurface *l = NULL, *focusedl = NULL;
 	struct wlr_surface *surface = NULL;
-	struct wlr_pointer_constraint_v1 *constraint;
-
-	/* Find the client under the pointer and send the event along. */
-	xytonode(cursor->x, cursor->y, &surface, &c, &l, &sx, &sy);
-	titlemotion(surface ? NULL : c);
-
-	if (cursor_mode == CurPressed && !seat->drag
-			&& surface != seat->pointer_state.focused_surface
-			&& toplevel_from_wlr_surface(seat->pointer_state.focused_surface, &w, &focusedl) >= 0) {
-		c = w;
-		surface = seat->pointer_state.focused_surface;
-		sx = cursor->x - (focusedl ? focusedl->scene->node.x : w->geom.x);
-		sy = cursor->y - (focusedl ? focusedl->scene->node.y : w->geom.y + (int)w->bw + w->th);
-	}
 
 	/* time is 0 in internal calls meant to restore pointer focus. */
 	if (time) {
@@ -3348,8 +3548,9 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 				relative_pointer_mgr, seat, (uint64_t)time * 1000,
 				dx, dy, dx_unaccel, dy_unaccel);
 
-		wl_list_for_each(constraint, &pointer_constraints->constraints, link)
-			cursorconstrain(constraint);
+		/* Only the constraint of the surface with the pointer is active */
+		cursorconstrain(wlr_pointer_constraints_v1_constraint_for_surface(
+				pointer_constraints, seat->pointer_state.focused_surface, seat));
 
 		if (active_constraint && cursor_mode != CurResize && cursor_mode != CurMove) {
 			toplevel_from_wlr_surface(active_constraint->surface, &c, NULL);
@@ -3368,10 +3569,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		}
 
 		wlr_cursor_move(cursor, device, dx, dy);
-		if (spaceedge()) { /* bar or Dock came above the window */
-			motionnotify(0, NULL, 0, 0, 0, 0);
-			return;
-		}
+		spaceedge(); /* bar or Dock may come above the window */
 		missionmotion();
 		wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
@@ -3385,6 +3583,8 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 
 	/* If we are currently grabbing the mouse, handle and return */
 	if (cursor_mode == CurMove) {
+		if (!selmon)
+			return;
 		/* Move the grabbed client to the new position. */
 		nx = (int)round(cursor->x) - grabcx;
 		ny = (int)round(cursor->y) - grabcy;
@@ -3413,6 +3613,19 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		return;
 	}
 
+	/* Find the client under the pointer and send the event along. */
+	xytonode(cursor->x, cursor->y, &surface, &c, &l, &sx, &sy);
+	titlemotion(surface ? NULL : c);
+
+	if (cursor_mode == CurPressed && !seat->drag
+			&& surface != seat->pointer_state.focused_surface
+			&& toplevel_from_wlr_surface(seat->pointer_state.focused_surface, &w, &focusedl) >= 0) {
+		c = w;
+		surface = seat->pointer_state.focused_surface;
+		sx = cursor->x - (focusedl ? focusedl->scene->node.x : w->geom.x + (int)w->bw);
+		sy = cursor->y - (focusedl ? focusedl->scene->node.y : w->geom.y + (int)w->bw + w->th);
+	}
+
 	/* If there's no client surface under the cursor, set the cursor image to a
 	 * default. This is what makes the cursor image appear when you move it
 	 * off of a client or over its border. */
@@ -3420,6 +3633,10 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
 
 	pointerfocus(c, l, surface, sx, sy, time);
+
+	/* The pointer may be on another surface now (moved or warped there) */
+	cursorconstrain(wlr_pointer_constraints_v1_constraint_for_surface(
+			pointer_constraints, seat->pointer_state.focused_surface, seat));
 }
 
 void
@@ -3443,18 +3660,18 @@ moveresize(const Arg *arg)
 	if (cursor_mode != CurNormal && cursor_mode != CurPressed)
 		return;
 	xytonode(cursor->x, cursor->y, NULL, &grabc, NULL, NULL, NULL);
-	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen)
+	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen || !grabc->mon)
 		return;
 
 	/* Float the window and tell motionnotify to grab it */
-	setfloating(grabc, 1);
-	switch (cursor_mode = arg->ui) {
+	if (grabc->mon->lt[grabc->mon->sellt]->arrange)
+		setfloating(grabc, 1);
+	switch (arg->ui) {
 	case CurMove:
-		grabcx = (int)round(cursor->x) - grabc->geom.x;
-		grabcy = (int)round(cursor->y) - grabc->geom.y;
-		wlr_cursor_set_xcursor(cursor, cursor_mgr, "all-scroll");
+		beginmove(grabc);
 		break;
 	case CurResize:
+		cursor_mode = CurResize;
 		/* Doesn't work for X11 output - the next absolute motion event
 		 * returns the cursor to where it started */
 		wlr_cursor_warp_closest(cursor, NULL,
@@ -3493,6 +3710,15 @@ outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
 		return;
 	}
 
+	/* Outputs that reconnected while off were never modeset, so clients
+	 * enabling them without choosing a mode request a 0x0 custom mode */
+	for (i = 0; i < states_len; i++) {
+		struct wlr_output_state *state = &states[i].base;
+		if (state->enabled && state->mode_type == WLR_OUTPUT_STATE_MODE_CUSTOM
+				&& !state->custom_mode.width && !state->custom_mode.height)
+			wlr_output_state_set_mode(state, wlr_output_preferred_mode(states[i].output));
+	}
+
 	wlr_output_swapchain_manager_init(&swapchain_manager, backend);
 
 	ok = wlr_output_swapchain_manager_prepare(&swapchain_manager, states, states_len);
@@ -3500,10 +3726,13 @@ outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
 		goto out;
 
 	for (i = 0; i < states_len; i++) {
-		struct wlr_swapchain *swapchain = wlr_output_swapchain_manager_get_swapchain(
-				&swapchain_manager, states[i].output);
-		if (swapchain && !states[i].output->enabled)
-			wlr_output_state_set_buffer(&states[i].base, wlr_swapchain_acquire(swapchain));
+		Monitor *m = states[i].output->data;
+		struct wlr_scene_output_state_options opts = {
+			.swapchain = wlr_output_swapchain_manager_get_swapchain(
+					&swapchain_manager, states[i].output),
+		};
+		if (!(ok = wlr_scene_output_build_state(m->scene_output, &states[i].base, &opts)))
+			goto out;
 	}
 
 	if (!(ok = wlr_backend_commit(backend, states, states_len)))
@@ -3518,6 +3747,7 @@ outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
 		/* Ensure displays previously disabled by wlr-output-power-management-v1
 		 * are properly handled*/
 		m->asleep = 0;
+		setmonoff(wlr_output, !config_head->state.enabled);
 
 		/* Don't move monitors if position wouldn't change. This avoids
 		 * wlroots marking the output as manually configured.
@@ -3560,12 +3790,13 @@ pointerfocus(Client *c, LayerSurface *l, struct wlr_surface *surface, double sx,
 {
 	struct timespec now;
 
-	if (surface != seat->pointer_state.focused_surface && sloppyfocus && time) {
+	/* The keyboard focus can't change during a drag, see destroydrag() */
+	if (surface != seat->pointer_state.focused_surface && sloppyfocus && time
+			&& !seat->drag) {
 		if (c && (!client_is_unmanaged(c) || client_wants_focus(c))) {
-			focusclient(c, 0);
+			focusclient(c, NULL, 0);
 		} else if (l && l->layer_surface->current.keyboard_interactive) {
-			focusclient(NULL, 0);
-			client_notify_enter(l->layer_surface->surface, wlr_seat_get_keyboard(seat));
+			focusclient(NULL, l, 0);
 		}
 	}
 
@@ -3607,8 +3838,14 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	if (!m)
 		return;
 
+	if (event->mode)
+		forgetoffmons();
 	m->gamma_lut_changed = 1; /* Reapply gamma LUT when re-enabling the output */
 	wlr_output_state_set_enabled(&state, event->mode);
+	/* The output was reconnected while off and was never modeset */
+	if (event->mode && !m->wlr_output->current_mode)
+		wlr_output_state_set_mode(&state, wlr_output_preferred_mode(m->wlr_output));
+	setmonoff(m->wlr_output, !event->mode);
 	wlr_output_commit_state(m->wlr_output, &state);
 
 	m->asleep = !event->mode;
@@ -3705,6 +3942,12 @@ nothingnew(Monitor *m, double ms)
 		&& !m->scene_output->WLR_PRIVATE.gamma_lut_changed
 		&& cur == m->cur && o->cursor_front_buffer == m->curbuf
 		&& (!cur || (cur->x == m->curx && cur->y == m->cury));
+}
+
+void
+refocuspointer(void *data)
+{
+	motionnotify(0, NULL, 0, 0, 0, 0);
 }
 
 void
@@ -3826,6 +4069,21 @@ requestmonstate(struct wl_listener *listener, void *data)
 }
 
 void
+requestmove(struct wl_listener *listener, void *data)
+{
+	Client *c = wl_container_of(listener, c, move);
+	struct wlr_xdg_toplevel_move_event *event = data;
+	struct wlr_surface *focus = seat->pointer_state.focused_surface;
+
+	if (locked || cursor_mode != CurPressed || !c->mon || c->isfullscreen
+			|| (!c->isfloating && c->mon->lt[c->mon->sellt]->arrange)
+			|| !focus || wlr_surface_get_root_surface(focus) != client_surface(c)
+			|| !wlr_seat_validate_pointer_grab_serial(event->seat->seat, focus, event->serial))
+		return;
+	beginmove(c);
+}
+
+void
 resize(Client *c, struct wlr_box geo, int interact)
 {
 	struct wlr_box *bbox;
@@ -3848,8 +4106,10 @@ resize(Client *c, struct wlr_box geo, int interact)
 				&centre) != PIXMAN_REGION_IN);
 	wlr_scene_node_set_enabled(&c->border->node, c->bw > 0);
 	wlr_scene_node_set_position(&c->scene_surface->node, c->bw, c->bw + c->th);
+	wlr_scene_node_set_position(&c->popups->node, c->bw, c->bw + c->th);
 
-	/* Glide and stretch to the new place */
+	/* Glide and stretch to the new place. This and keepold() do the job of the
+	 * "transactions" of upstream (d3fa329, 2c10acd), which are left out here */
 	if (!wlr_box_equal(&c->geom, &c->anim.geom)) {
 		if (animms && !c->anim.genie && c->scene->node.enabled
 				&& VISIBLEON(c, c->mon) && !(c == grabc
@@ -3868,6 +4128,7 @@ resize(Client *c, struct wlr_box geo, int interact)
 	client_set_size(c, c->geom.width - 2 * c->bw, c->geom.height - 2 * c->bw - c->th);
 	client_get_clip(c, &clip);
 	wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip);
+	wlr_scene_subsurface_tree_set_clip(&c->image_capture_tree->node, &clip);
 	wlr_scene_node_for_each_buffer(&c->scene_surface->node, roundbuffer, c);
 }
 
@@ -4018,14 +4279,14 @@ void
 setfloating(Client *c, int floating)
 {
 	c->isfloating = floating;
-	if (c->isfloating && c->mon) {
+	if (c->isfloating && c->mon && !c->isfullscreen) {
 		c->geom.x = c->mon->w.x + (c->mon->w.width - c->geom.width) / 2;
 		c->geom.y = c->mon->w.y + (c->mon->w.height - c->geom.height) / 2;
 		c->iscentered = 1;
 		resize(c, c->geom, 0);
 	}
 	/* If in floating layout do not change the client's layer */
-	if (!c->mon || !client_surface(c)->mapped || !c->mon->lt[c->mon->sellt]->arrange)
+	if (!c->mon || !client_surface(c)->mapped || !layoutof(c)->arrange)
 		return;
 	wlr_scene_node_reparent(&c->scene->node, layers[layerof(c)]);
 	arrange(c->mon);
@@ -4038,6 +4299,7 @@ setfullscreen(Client *c, int fullscreen)
 	/* Like macOS: into a space of its own and back, see space.h */
 	Monitor *m = c->mon;
 	uint32_t old = 0;
+	int was = c->isfullscreen;
 
 	if (c == titlepeek)
 		titlereveal(NULL);
@@ -4062,13 +4324,14 @@ setfullscreen(Client *c, int fullscreen)
 
 	/* restore previous size instead of arrange for floating windows since
 	 * client positions are set by the user and cannot be recalculated */
-	resize(c, fullscreen ? m->m : c->prev, 0);
+	if (fullscreen || was)
+		resize(c, fullscreen ? m->m : c->prev, 0);
 	if (old)
 		missionside(m, fullscreen);
 	arrange(m);
 	spaceslide(m, old, fullscreen);
 	if (old && m == selmon)
-		focusclient(c, 1);
+		focusclient(c, NULL, 1);
 	printstatus();
 }
 
@@ -4127,7 +4390,7 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
 			newtags = c->home;
 	}
 	c->mon = m;
-	if (!had)
+	if (!had && (!c->isfullscreen || wlr_box_empty(&c->prev)))
 		c->prev = c->geom;
 
 	/* Scene graph sends surface leave/enter events on move and resize */
@@ -4140,7 +4403,23 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
 		setfullscreen(c, c->isfullscreen); /* This will call arrange(c->mon) */
 		setfloating(c, c->isfloating);
 	}
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selmon), NULL, 1);
+}
+
+void
+setmonoff(struct wlr_output *wlr_output, int off)
+{
+	char **name = monoff(wlr_output), **last;
+
+	if (off && !name && (name = wl_array_add(&offmons, sizeof(*name)))) {
+		if (!(*name = strdup(wlr_output->name)))
+			offmons.size -= sizeof(*name);
+	} else if (!off && name) {
+		free(*name);
+		last = (char **)((char *)offmons.data + offmons.size) - 1;
+		*name = *last;
+		offmons.size -= sizeof(*name);
+	}
 }
 
 void
@@ -4181,6 +4460,7 @@ setup(void)
 	/* The Wayland display is managed by libwayland. It handles accepting
 	 * clients from the Unix socket, managing Wayland globals, and so on. */
 	dpy = wl_display_create();
+	wl_display_set_default_max_buffer_size(dpy, 1024 * 1024);
 	event_loop = wl_display_get_event_loop(dpy);
 	/* `pkill -USR1 -x dwl` switches to the next keyboard layout */
 	wl_event_loop_add_signal(event_loop, SIGUSR1, kblayoutsig, NULL);
@@ -4196,6 +4476,7 @@ setup(void)
 	 * if an X11 server is running. */
 	if (!(backend = wlr_backend_autocreate(event_loop, &session)))
 		die("couldn't create backend");
+	wl_signal_add(&backend->events.destroy, &backend_destroy);
 
 	/* Initialize the scene graph used to lay out windows */
 	scene = wlr_scene_create();
@@ -4295,6 +4576,8 @@ setup(void)
 	loadtheme();
 	themestep(HUGE_VAL);
 	wl_list_init(&fstack);
+
+	wl_array_init(&offmons);
 
 	xdg_shell = wlr_xdg_shell_create(dpy, 6);
 	wl_signal_add(&xdg_shell->events.new_toplevel, &new_xdg_toplevel);
@@ -4447,11 +4730,10 @@ void
 startdrag(struct wl_listener *listener, void *data)
 {
 	struct wlr_drag *drag = data;
-	if (!drag->icon)
-		return;
 
-	drag->icon->data = &wlr_scene_drag_icon_create(drag_icon, drag->icon)->node;
-	LISTEN_STATIC(&drag->icon->events.destroy, destroydragicon);
+	wl_signal_add(&drag->events.destroy, &drag_destroy);
+	if (drag->icon)
+		drag->icon->data = &wlr_scene_drag_icon_create(drag_icon, drag->icon)->node;
 }
 
 void
@@ -4462,7 +4744,7 @@ tag(const Arg *arg)
 		return;
 
 	sel->tags = arg->ui & TAGMASK;
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selmon), NULL, 1);
 	arrange(selmon);
 	printstatus();
 }
@@ -4517,7 +4799,7 @@ pushup(const Arg *arg)
 		wl_list_remove(&sel->link);
 		wl_list_insert(clients.prev, &sel->link);
 	}
-	focusclient(sel, 1);
+	focusclient(sel, NULL, 1);
 	arrange(selmon);
 }
 
@@ -4536,7 +4818,7 @@ pushdown(const Arg *arg)
 		wl_list_remove(&sel->link);
 		wl_list_insert(&clients, &sel->link);
 	}
-	focusclient(sel, 1);
+	focusclient(sel, NULL, 1);
 	arrange(selmon);
 }
 
@@ -4672,7 +4954,7 @@ togglescratch(const Arg *arg)
 			}
 			genie(c, 1);
 		}
-		focusclient(c->tags == 0 ? focustop(selmon) : c, 1);
+		focusclient(c->tags == 0 ? focustop(selmon) : c, NULL, 1);
 		arrange(selmon);
 	} else {
 		spawnscratch(arg);
@@ -4795,7 +5077,7 @@ toggletag(const Arg *arg)
 		return;
 
 	sel->tags = newtags;
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selmon), NULL, 1);
 	arrange(selmon);
 	printstatus();
 }
@@ -4813,7 +5095,8 @@ toggleview(const Arg *arg)
 		return;
 
 	selmon->tagset[selmon->seltags] = newtagset;
-	focusclient(focustop(selmon), 1);
+	tagsync(selmon);
+	focusclient(focustop(selmon), NULL, 1);
 	arrange(selmon);
 	printstatus();
 }
@@ -4829,18 +5112,21 @@ void
 unmaplayersurfacenotify(struct wl_listener *listener, void *data)
 {
 	LayerSurface *l = wl_container_of(listener, l, unmap);
+	struct wl_list *prev = l->link.prev;
 
 	if (l->blur || l->fade)
 		ghostcreate(l->mon, l->scene, l->blur, 1);
 	l->fading = 0;
 	l->mapped = 0;
 	wlr_scene_node_set_enabled(&l->scene->node, 0);
-	if (l == exclusive_focus)
-		exclusive_focus = NULL;
+	/* Arrange the others without this surface: wlroots forgets its configures
+	 * right after unmapping it, so it couldn't acknowledge one sent now */
+	wl_list_remove(&l->link);
 	if (l->layer_surface->output && (l->mon = l->layer_surface->output->data))
 		arrangelayers(l->mon);
+	wl_list_insert(prev, &l->link);
 	if (l->layer_surface->surface == seat->keyboard_state.focused_surface)
-		focusclient(focustop(selmon), 1);
+		focusclient(focustop(selmon), NULL, 1);
 	if (l->mon)
 		spacebar(l->mon);
 	spaceedge(); /* the pointer may have left the menu bar meanwhile */
@@ -4861,12 +5147,7 @@ unmapnotify(struct wl_listener *listener, void *data)
 	titleforget(c);
 	missionforget(c);
 
-	if (client_is_unmanaged(c)) {
-		if (c == exclusive_focus) {
-			exclusive_focus = NULL;
-			focusclient(focustop(selmon), 1);
-		}
-	} else {
+	if (!client_is_unmanaged(c)) {
 		if (c->anim.genie)
 			genieend(c->anim.genie);
 		if (c->anim.snap)
@@ -4880,6 +5161,8 @@ unmapnotify(struct wl_listener *listener, void *data)
 			spaceclose(c);
 		setmon(c, NULL, 0);
 		wl_list_remove(&c->flink);
+	} else if (client_wants_focus(c)) {
+		focusclient(focustop(selmon), NULL, 1);
 	}
 
 	if (c->foreign_toplevel_handle) {
@@ -4887,16 +5170,11 @@ unmapnotify(struct wl_listener *listener, void *data)
 		c->foreign_toplevel_handle = NULL;
 	}
 	dockremove(c);
-#ifdef XWAYLAND
-	if (c->type != XDGShell && c->capture.image_capture_scene_surface) {
-		wlr_scene_node_destroy(&c->capture.image_capture_scene_surface->buffer->node);
-		c->capture.image_capture_scene_surface = NULL;
-	}
-#endif
-
 	wlr_scene_node_destroy(&c->image_capture_scene->tree.node);
 	c->image_capture_scene = NULL;
 	c->image_capture_source = NULL;
+	c->image_capture_tree = NULL;
+	c->popups = NULL;
 	if (c->shadow) /* may be outside of c->scene */
 		wlr_scene_node_destroy(&c->shadow->node);
 	c->shadow = NULL;
@@ -4921,8 +5199,11 @@ updatemons(struct wl_listener *listener, void *data)
 	struct wlr_output_configuration_v1 *config
 			= wlr_output_configuration_v1_create();
 	Client *c;
+	LayerSurface *l, *tmp;
 	struct wlr_output_configuration_head_v1 *config_head;
 	Monitor *m;
+	struct wlr_box old;
+	size_t i;
 
 	missionkill();
 	/* First remove from the layout the disabled monitors */
@@ -4936,6 +5217,11 @@ updatemons(struct wl_listener *listener, void *data)
 
 		/* Remove this output from the layout to avoid cursor enter inside it */
 		wlr_output_layout_remove(output_layout, m->wlr_output);
+		/* Its layer surfaces would stay where they are in the layout */
+		for (i = 0; i < LENGTH(m->layers); i++) {
+			wl_list_for_each_safe(l, tmp, &m->layers[i], link)
+				wlr_layer_surface_v1_destroy(l->layer_surface);
+		}
 		closemon(m);
 		m->m = m->w = (struct wlr_box){0};
 	}
@@ -4962,6 +5248,7 @@ updatemons(struct wl_listener *listener, void *data)
 		config_head = wlr_output_configuration_head_v1_create(config, m->wlr_output);
 
 		/* Get the effective monitor geometry to use for surfaces */
+		old = m->m;
 		wlr_output_layout_get_box(output_layout, m->wlr_output, &m->m);
 		m->w = m->m;
 		wlr_scene_output_set_position(m->scene_output, m->m.x, m->m.y);
@@ -4979,10 +5266,19 @@ updatemons(struct wl_listener *listener, void *data)
 		arrangelayers(m);
 		/* Don't move clients to the left output when plugging monitors */
 		arrange(m);
-		/* make sure fullscreen clients have the right size */
-		wl_list_for_each(c, &clients, link)
-			if (c->mon == m && c->isfullscreen)
+		/* make sure fullscreen clients have the right size, and that
+		 * floating clients move with their monitor */
+		wl_list_for_each(c, &clients, link) {
+			if (c->mon != m)
+				continue;
+			if (c->isfullscreen)
 				resize(c, m->m, 0);
+			else if ((c->isfloating || !layoutof(c)->arrange) && !wlr_box_empty(&old)
+					&& (m->m.x != old.x || m->m.y != old.y))
+				resize(c, (struct wlr_box){.x = c->geom.x + m->m.x - old.x,
+						.y = c->geom.y + m->m.y - old.y,
+						.width = c->geom.width, .height = c->geom.height}, 0);
+		}
 
 		/* Try to re-set the gamma LUT when updating monitors,
 		 * it's only really needed when enabling a disabled output, but meh. */
@@ -5001,7 +5297,7 @@ updatemons(struct wl_listener *listener, void *data)
 			if (!c->mon && client_surface(c)->mapped)
 				setmon(c, selmon, c->tags);
 		}
-		focusclient(focustop(selmon), 1);
+		focusclient(focustop(selmon), NULL, 1);
 		if (selmon->lock_surface) {
 			client_notify_enter(selmon->lock_surface->surface,
 					wlr_seat_get_keyboard(seat));
@@ -5077,9 +5373,10 @@ viewmon(Monitor *m, uint32_t tags)
 	right = spaceorder(tags) > spaceorder(old);
 	m->seltags ^= 1; /* toggle sel tagset */
 	m->tagset[m->seltags] = tags;
+	tagsync(m);
 	missionside(m, right);
 	if (m == selmon)
-		focusclient(focustop(m), 1);
+		focusclient(focustop(m), NULL, 1);
 	arrange(m);
 	slideview(m, old, right);
 	printstatus();
@@ -5108,7 +5405,7 @@ virtualpointer(struct wl_listener *listener, void *data)
 	struct wlr_input_device *device = &event->new_pointer->pointer.base;
 
 	wlr_cursor_attach_input_device(cursor, device);
-	if (event->suggested_output)
+	if ((device->data = event->suggested_output))
 		wlr_cursor_map_input_to_output(cursor, device, event->suggested_output);
 	wlr_seat_set_capabilities(seat, seat->capabilities | WL_SEAT_CAPABILITY_POINTER);
 }
@@ -5130,7 +5427,9 @@ xytonode(double x, double y, struct wlr_surface **psurface,
 	Client *c = NULL, *title;
 	int layer;
 
-	for (layer = NUM_LAYERS - 1; !surface && layer >= 0; layer--) {
+	if (pc) *pc = NULL;
+	if (pl) *pl = NULL;
+	for (layer = NUM_LAYERS - 1; !surface && layer >= (locked ? LyrBlock : 0); layer--) {
 		int i = !topup ? layer : layer == LyrFS ? LyrTop : layer == LyrTop ? LyrFS : layer;
 		if (layer == LyrIMPopup ||
 				!(node = wlr_scene_node_at(&layers[i]->node, x, y, nx, ny)))
@@ -5185,7 +5484,7 @@ zoom(const Arg *arg)
 	wl_list_remove(&sel->link);
 	wl_list_insert(&clients, &sel->link);
 
-	focusclient(sel, 1);
+	focusclient(sel, NULL, 1);
 	arrange(selmon);
 }
 
@@ -5194,10 +5493,24 @@ void
 activatex11(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, activate);
+	struct wlr_surface *surface = client_surface(c);
 
 	/* Only "managed" windows can be activated */
-	if (!client_is_unmanaged(c))
+	if (client_is_unmanaged(c))
+		return;
+
+	/* The X11 input focus goes with the keyboard focus: a client that
+	 * doesn't have it is marked urgent, as with xdg-activation */
+	if (c == focustop(selmon)) {
 		wlr_xwayland_surface_activate(c->surface.xwayland, 1);
+		return;
+	}
+
+	c->isurgent = 1;
+	printstatus();
+
+	if (surface && surface->mapped)
+		client_set_border_color(c, urgentcolor);
 }
 
 void
@@ -5215,12 +5528,15 @@ configurex11(struct wl_listener *listener, void *data)
 	Client *c = wl_container_of(listener, c, configure);
 	struct wlr_xwayland_surface_configure_event *event = data;
 	if (!client_surface(c) || !client_surface(c)->mapped
-			|| client_is_unmanaged(c)) {
+			|| client_is_unmanaged(c) || !c->mon) {
 		wlr_xwayland_surface_configure(c->surface.xwayland,
 				event->x, event->y, event->width, event->height);
 		return;
 	}
-	if ((c->isfloating && c != grabc) || !c->mon->lt[c->mon->sellt]->arrange) {
+	if (c->isfullscreen) {
+		/* It keeps the whole monitor, and is told so */
+		resize(c, c->mon->m, 0);
+	} else if ((c->isfloating && c != grabc) || !layoutof(c)->arrange) {
 		int w = event->width + c->bw * 2;
 		int h = event->height + c->bw * 2 + c->th;
 		/* alwayscenter: programs may choose their size, not their place */
@@ -5284,7 +5600,8 @@ sethints(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, set_hints);
 	struct wlr_surface *surface = client_surface(c);
-	if (c == focustop(selmon) || !c->surface.xwayland->hints)
+	if (c == focustop(selmon) || client_is_unmanaged(c)
+			|| !c->surface.xwayland->hints)
 		return;
 
 	c->isurgent = xcb_icccm_wm_hints_get_urgency(c->surface.xwayland->hints);

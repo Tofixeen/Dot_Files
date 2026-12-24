@@ -1,8 +1,18 @@
 diff --git a/include/render/fx_renderer/fx_renderer.h b/include/render/fx_renderer/fx_renderer.h
-index ba6cc4b..11c6cef 100644
+index ba6cc4b..1b38089 100644
 --- a/include/render/fx_renderer/fx_renderer.h
 +++ b/include/render/fx_renderer/fx_renderer.h
-@@ -199,6 +199,10 @@ struct fx_renderer {
+@@ -40,6 +40,9 @@ struct fx_framebuffer {
+ 	struct fx_renderer *renderer;
+ 	struct wl_list link; // fx_renderer.buffers
+ 	bool external_only;
++	// Allocated by this renderer for its own effects. Its framebuffer renders
++	// into tex, so sampling never needs the EGLImage respecified.
++	bool renderer_owned;
+ 
+ 	EGLImageKHR image;
+ 	GLuint rbo;
+@@ -199,6 +202,10 @@ struct fx_renderer {
  		struct tex_shader tex_effects_rgbx;
  		struct tex_shader tex_effects_ext;
  
@@ -14,7 +24,7 @@ index ba6cc4b..11c6cef 100644
  		struct blur_shader blur1;
  		struct blur_shader blur2;
 diff --git a/include/render/fx_renderer/shaders.h b/include/render/fx_renderer/shaders.h
-index f3a2bd5..2ec353b 100644
+index f3a2bd5..0eb9408 100644
 --- a/include/render/fx_renderer/shaders.h
 +++ b/include/render/fx_renderer/shaders.h
 @@ -132,6 +132,15 @@ struct tex_shader {
@@ -33,6 +43,15 @@ index f3a2bd5..2ec353b 100644
  struct box_shadow_shader {
  	GLuint program;
  	GLint proj;
+@@ -157,6 +166,8 @@ struct blur_shader {
+ 	GLint pos_attrib;
+ 	GLint radius;
+ 	GLint halfpixel;
++	GLint uv_min;
++	GLint uv_max;
+ };
+ 
+ bool link_blur1_program(struct blur_shader *shader);
 diff --git a/include/scenefx/render/pass.h b/include/scenefx/render/pass.h
 index 0ef3750..b9e4b75 100644
 --- a/include/scenefx/render/pass.h
@@ -73,6 +92,18 @@ index 0ef3750..b9e4b75 100644
  /**
   * Render a box shadow.
   */
+diff --git a/include/scenefx/types/fx/clipped_region.h b/include/scenefx/types/fx/clipped_region.h
+index 02bac5d..7144591 100644
+--- a/include/scenefx/types/fx/clipped_region.h
++++ b/include/scenefx/types/fx/clipped_region.h
+@@ -1,6 +1,7 @@
+ #ifndef SCENEFX_TYPES_FX_CLIPPED_REGION_H
+ #define SCENEFX_TYPES_FX_CLIPPED_REGION_H
+ 
++#include <linux/stddef.h>
+ #include <wlr/util/box.h>
+ 
+ // uint16_t is a reasonable enough range for corner radius
 diff --git a/include/scenefx/types/wlr_scene.h b/include/scenefx/types/wlr_scene.h
 index ac1bc49..047208e 100644
 --- a/include/scenefx/types/wlr_scene.h
@@ -123,11 +154,85 @@ index ac1bc49..047208e 100644
 +void wlr_scene_batch_end(struct wlr_scene *scene);
 +
  #endif
+diff --git a/render/fx_renderer/fx_framebuffer.c b/render/fx_renderer/fx_framebuffer.c
+index d514b34..9b64e89 100644
+--- a/render/fx_renderer/fx_framebuffer.c
++++ b/render/fx_renderer/fx_framebuffer.c
+@@ -30,7 +30,21 @@ GLuint fx_framebuffer_get_fbo(struct fx_framebuffer *buffer) {
+ 
+ 	push_fx_debug(buffer->renderer);
+ 
+-	if (!buffer->rbo) {
++	if (buffer->renderer_owned) {
++		// Render into the texture that blur passes sample, so both use one GL
++		// object instead of separate renderbuffer and texture EGLImage siblings.
++		if (!buffer->tex) {
++			GLint prev_tex;
++			glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
++			glGenTextures(1, &buffer->tex);
++			glBindTexture(GL_TEXTURE_2D, buffer->tex);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++			buffer->renderer->procs.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D,
++					buffer->image);
++			glBindTexture(GL_TEXTURE_2D, prev_tex);
++		}
++	} else if (!buffer->rbo) {
+ 		glGenRenderbuffers(1, &buffer->rbo);
+ 		glBindRenderbuffer(GL_RENDERBUFFER, buffer->rbo);
+ 		buffer->renderer->procs.glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER,
+@@ -40,8 +54,13 @@ GLuint fx_framebuffer_get_fbo(struct fx_framebuffer *buffer) {
+ 
+ 	glGenFramebuffers(1, &buffer->fbo);
+ 	glBindFramebuffer(GL_FRAMEBUFFER, buffer->fbo);
+-	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+-			GL_RENDERBUFFER, buffer->rbo);
++	if (buffer->renderer_owned) {
++		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++				GL_TEXTURE_2D, buffer->tex, 0);
++	} else {
++		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++				GL_RENDERBUFFER, buffer->rbo);
++	}
+ 	GLenum fb_status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+ 
+ 	// Init stencil buffer
+@@ -114,6 +133,7 @@ void fx_framebuffer_get_or_create_custom(struct fx_renderer *renderer,
+ 		*failed = true;
+ 		return;
+ 	}
++	(*fx_framebuffer)->renderer_owned = true;
+ 	fx_framebuffer_get_fbo(*fx_framebuffer);
+ }
+ 
 diff --git a/render/fx_renderer/fx_pass.c b/render/fx_renderer/fx_pass.c
-index 39b6226..fa8ed82 100644
+index 39b6226..9f785ca 100644
 --- a/render/fx_renderer/fx_pass.c
 +++ b/render/fx_renderer/fx_pass.c
-@@ -348,9 +348,150 @@ static bool apply_clip_region(pixman_region32_t *clip_region,
+@@ -332,14 +332,15 @@ static bool apply_clip_region(pixman_region32_t *clip_region,
+ 		float left = fmax(corners->top_left, corners->bottom_left);
+ 		float right = fmax(corners->top_right, corners->bottom_right);
+ 
++		// Round inwards: truncating would overlap the top-left rounded corners
++		int x1 = ceil(clipped_region_box->x + left * 0.3);
++		int y1 = ceil(clipped_region_box->y + top * 0.3);
++		int x2 = floor(clipped_region_box->x + clipped_region_box->width - right * 0.3);
++		int y2 = floor(clipped_region_box->y + clipped_region_box->height - bottom * 0.3);
++
+ 		pixman_region32_t user_clip_region;
+-		pixman_region32_init_rect(
+-			&user_clip_region,
+-			clipped_region_box->x + (left * 0.3),
+-			clipped_region_box->y + (top * 0.3),
+-			fmax(clipped_region_box->width - (left + right) * 0.3, 0),
+-			fmax(clipped_region_box->height - (top + bottom) * 0.3, 0)
+-		);
++		pixman_region32_init_rect(&user_clip_region, x1, y1,
++			x2 > x1 ? x2 - x1 : 0, y2 > y1 ? y2 - y1 : 0);
+ 		pixman_region32_subtract(clip_region, clip_region, &user_clip_region);
+ 		pixman_region32_fini(&user_clip_region);
+ 		return true;
+@@ -348,9 +349,150 @@ static bool apply_clip_region(pixman_region32_t *clip_region,
  	return false;
  }
  
@@ -278,7 +383,7 @@ index 39b6226..fa8ed82 100644
  	struct fx_renderer *renderer = pass->buffer->renderer;
  	struct fx_texture *texture = fx_get_texture(options->texture);
  
-@@ -418,27 +559,9 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass *pass,
+@@ -418,27 +560,9 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass *pass,
  		);
  	push_fx_debug(renderer);
  
@@ -309,7 +414,107 @@ index 39b6226..fa8ed82 100644
  	}
  
  	bool has_alpha = texture->has_alpha || alpha < 1.0 || use_effects;
-@@ -1164,7 +1287,15 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass *pass,
+@@ -773,6 +897,24 @@ void fx_render_pass_add_box_shadow(struct fx_gles_render_pass *pass,
+ 
+ 	struct wlr_box box = options->box;
+ 	assert(box.width > 0 && box.height > 0);
++	if (options->blur_sigma <= 0.0f) {
++		fx_render_pass_add_rounded_rect(pass,
++				&(struct fx_render_rounded_rect_options){
++			.base = {
++				.box = box,
++				.color = options->color,
++				.clip = options->clip,
++			},
++			.corners = {
++				.top_left = options->corner_radius,
++				.top_right = options->corner_radius,
++				.bottom_right = options->corner_radius,
++				.bottom_left = options->corner_radius,
++			},
++			.clipped_region = options->clipped_region,
++		});
++		return;
++	}
+ 
+ 	pixman_region32_t clip_region;
+ 	if (options->clip) {
+@@ -801,8 +943,7 @@ void fx_render_pass_add_box_shadow(struct fx_gles_render_pass *pass,
+ 	TRACY_ZONE_TEXT_f("\tBlur Sigma: %f", options->blur_sigma);
+ 	push_fx_debug(renderer);
+ 
+-	// blending will practically always be needed (unless we have a madman
+-	// who uses opaque shadows with zero sigma), so just enable it
++	// Blurred edges require blending, so just enable it
+ 	setup_blending(WLR_RENDER_BLEND_MODE_PREMULTIPLIED);
+ 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+ 
+@@ -830,9 +971,12 @@ void fx_render_pass_add_box_shadow(struct fx_gles_render_pass *pass,
+ 	TRACY_BOTH_ZONES_END;
+ }
+ 
+-// Renders the blur for each damaged rect and swaps the buffer
++// Renders the blur for each damaged rect and swaps the buffer.
++// src_level is the downscale level of the current buffer's content, which only
++// occupies the top-left (1 / 2^src_level) part of the buffer.
+ static void render_blur_segments(struct fx_gles_render_pass *pass,
+-		struct fx_render_blur_pass_options *fx_options, struct blur_shader* shader) {
++		struct fx_render_blur_pass_options *fx_options, struct blur_shader* shader,
++		int src_level) {
+ 	struct fx_render_texture_options *tex_options = &fx_options->tex_options;
+ 	struct wlr_render_texture_options *options = &tex_options->base;
+ 	struct fx_renderer *renderer = pass->buffer->renderer;
+@@ -895,6 +1039,18 @@ static void render_blur_segments(struct fx_gles_render_pass *pass,
+ 				0.5f / (options->texture->height * 2.0f));
+ 	}
+ 
++	// Clamp samples to the texel centers of the valid source area, so that the
++	// screen edges get extended instead of blending with stale buffer contents.
++	// Matches the rounding of wlr_region_scale, which rounds the damage outwards.
++	float tex_width = options->texture->width;
++	float tex_height = options->texture->height;
++	float level_width = ceilf(tex_width / (1 << src_level));
++	float level_height = ceilf(tex_height / (1 << src_level));
++	glUniform2f(shader->uv_min, 0.5f / tex_width, 0.5f / tex_height);
++	glUniform2f(shader->uv_max,
++			(level_width - 0.5f) / tex_width,
++			(level_height - 0.5f) / tex_height);
++
+ 	set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
+ 	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
+ 
+@@ -994,12 +1150,11 @@ static struct fx_framebuffer *get_main_buffer_blur(struct fx_gles_render_pass *p
+ 		return NULL;
+ 	}
+ 	fx_options->blur_data = &blur_data;
++	fx_options->tex_options.base.transform = WL_OUTPUT_TRANSFORM_NORMAL;
+ 
+ 	pixman_region32_t damage;
+ 	pixman_region32_init(&damage);
+ 	pixman_region32_copy(&damage, fx_options->tex_options.base.clip);
+-	wlr_region_transform(&damage, &damage, fx_options->tex_options.base.transform,
+-			buffer_bounds.width, buffer_bounds.height);
+ 
+ 	wlr_region_expand(&damage, &damage, blur_data_calc_size(&blur_data));
+ 	// Make sure that the region doesn't expand past the buffer bounds
+@@ -1056,14 +1211,14 @@ static struct fx_framebuffer *get_main_buffer_blur(struct fx_gles_render_pass *p
+ 	// Downscale
+ 	for (int i = 0; i < blur_data.num_passes; ++i) {
+ 		wlr_region_scale(&scaled_damage, &damage, 1.0f / (1 << (i + 1)));
+-		render_blur_segments(pass, fx_options, &renderer->shaders.blur1);
++		render_blur_segments(pass, fx_options, &renderer->shaders.blur1, i);
+ 	}
+ 
+ 	// Upscale
+ 	for (int i = blur_data.num_passes - 1; i >= 0; --i) {
+ 		// when upsampling we make the region twice as big
+ 		wlr_region_scale(&scaled_damage, &damage, 1.0f / (1 << i));
+-		render_blur_segments(pass, fx_options, &renderer->shaders.blur2);
++		render_blur_segments(pass, fx_options, &renderer->shaders.blur2, i + 1);
+ 	}
+ 
+ 	pixman_region32_fini(&scaled_damage);
+@@ -1164,7 +1319,15 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass *pass,
  	// since we're capturing from the fbo, transform will always be normal
  	tex_options->base.transform = WL_OUTPUT_TRANSFORM_NORMAL;
  	tex_options->clipped_region = fx_options->clipped_region;
@@ -355,8 +560,24 @@ index 8d0a7b2..6cdc1e1 100644
  	// box shadow shader
  	if (!link_box_shadow_program(&renderer->shaders.box_shadow)) {
  		wlr_log(WLR_ERROR, "Could not link box shadow shader");
+diff --git a/render/fx_renderer/fx_texture.c b/render/fx_renderer/fx_texture.c
+index f69f735..b527494 100644
+--- a/render/fx_renderer/fx_texture.c
++++ b/render/fx_renderer/fx_texture.c
+@@ -383,8 +383,9 @@ static struct wlr_texture *fx_texture_from_dmabuf(
+ 		glGenTextures(1, &buffer->tex);
+ 		invalid = true;
+ 	} else {
+-		// External changes are immediately made visible by the GL implementation
+-		invalid = !buffer->external_only;
++		// External changes are immediately made visible by the GL implementation,
++		// and a renderer-owned framebuffer renders into this texture itself
++		invalid = !buffer->external_only && !buffer->renderer_owned;
+ 	}
+ 
+ 	if (invalid) {
 diff --git a/render/fx_renderer/shaders.c b/render/fx_renderer/shaders.c
-index 51cfe90..5e70534 100644
+index 51cfe90..d9e5c63 100644
 --- a/render/fx_renderer/shaders.c
 +++ b/render/fx_renderer/shaders.c
 @@ -9,6 +9,8 @@
@@ -413,6 +634,145 @@ index 51cfe90..5e70534 100644
  bool link_tex_program(struct tex_shader *shader, enum fx_tex_shader_source source,
  		bool effects) {
  	GLchar frag_src_part[4096];
+@@ -322,6 +351,8 @@ bool link_blur1_program(struct blur_shader *shader) {
+ 	shader->tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 	shader->radius = glGetUniformLocation(prog, "radius");
+ 	shader->halfpixel = glGetUniformLocation(prog, "halfpixel");
++	shader->uv_min = glGetUniformLocation(prog, "uv_min");
++	shader->uv_max = glGetUniformLocation(prog, "uv_max");
+ 
+ 	return true;
+ }
+@@ -338,6 +369,8 @@ bool link_blur2_program(struct blur_shader *shader) {
+ 	shader->tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 	shader->radius = glGetUniformLocation(prog, "radius");
+ 	shader->halfpixel = glGetUniformLocation(prog, "halfpixel");
++	shader->uv_min = glGetUniformLocation(prog, "uv_min");
++	shader->uv_max = glGetUniformLocation(prog, "uv_max");
+ 
+ 	return true;
+ }
+diff --git a/render/fx_renderer/shaders/blur1.frag b/render/fx_renderer/shaders/blur1.frag
+index bb27600..b887639 100644
+--- a/render/fx_renderer/shaders/blur1.frag
++++ b/render/fx_renderer/shaders/blur1.frag
+@@ -5,15 +5,23 @@ uniform sampler2D tex;
+ 
+ uniform float radius;
+ uniform vec2 halfpixel;
++// Valid (already rendered) area of the source level, in texture coordinates.
++// Samples outside of it would read stale buffer contents.
++uniform vec2 uv_min;
++uniform vec2 uv_max;
++
++vec4 sample_tex(vec2 p) {
++    return texture2D(tex, clamp(p, uv_min, uv_max));
++}
+ 
+ void main() {
+     vec2 uv = v_texcoord * 2.0;
+ 
+-    vec4 sum = texture2D(tex, uv) * 4.0;
+-    sum += texture2D(tex, uv - halfpixel.xy * radius);
+-    sum += texture2D(tex, uv + halfpixel.xy * radius);
+-    sum += texture2D(tex, uv + vec2(halfpixel.x, -halfpixel.y) * radius);
+-    sum += texture2D(tex, uv - vec2(halfpixel.x, -halfpixel.y) * radius);
++    vec4 sum = sample_tex(uv) * 4.0;
++    sum += sample_tex(uv - halfpixel.xy * radius);
++    sum += sample_tex(uv + halfpixel.xy * radius);
++    sum += sample_tex(uv + vec2(halfpixel.x, -halfpixel.y) * radius);
++    sum += sample_tex(uv - vec2(halfpixel.x, -halfpixel.y) * radius);
+ 
+     gl_FragColor = sum / 8.0;
+ }
+diff --git a/render/fx_renderer/shaders/blur2.frag b/render/fx_renderer/shaders/blur2.frag
+index 2c947f2..d1274b5 100644
+--- a/render/fx_renderer/shaders/blur2.frag
++++ b/render/fx_renderer/shaders/blur2.frag
+@@ -5,19 +5,27 @@ uniform sampler2D tex;
+ 
+ uniform float radius;
+ uniform vec2 halfpixel;
++// Valid (already rendered) area of the source level, in texture coordinates.
++// Samples outside of it would read stale buffer contents.
++uniform vec2 uv_min;
++uniform vec2 uv_max;
++
++vec4 sample_tex(vec2 p) {
++    return texture2D(tex, clamp(p, uv_min, uv_max));
++}
+ 
+ void main() {
+     vec2 uv = v_texcoord / 2.0;
+ 
+-    vec4 sum = texture2D(tex, uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
++    vec4 sum = sample_tex(uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
+ 
+-    sum += texture2D(tex, uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
+-    sum += texture2D(tex, uv + vec2(0.0, halfpixel.y * 2.0) * radius);
+-    sum += texture2D(tex, uv + vec2(halfpixel.x, halfpixel.y) * radius) * 2.0;
+-    sum += texture2D(tex, uv + vec2(halfpixel.x * 2.0, 0.0) * radius);
+-    sum += texture2D(tex, uv + vec2(halfpixel.x, -halfpixel.y) * radius) * 2.0;
+-    sum += texture2D(tex, uv + vec2(0.0, -halfpixel.y * 2.0) * radius);
+-    sum += texture2D(tex, uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
++    sum += sample_tex(uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
++    sum += sample_tex(uv + vec2(0.0, halfpixel.y * 2.0) * radius);
++    sum += sample_tex(uv + vec2(halfpixel.x, halfpixel.y) * radius) * 2.0;
++    sum += sample_tex(uv + vec2(halfpixel.x * 2.0, 0.0) * radius);
++    sum += sample_tex(uv + vec2(halfpixel.x, -halfpixel.y) * radius) * 2.0;
++    sum += sample_tex(uv + vec2(0.0, -halfpixel.y * 2.0) * radius);
++    sum += sample_tex(uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
+ 
+     gl_FragColor = sum / 12.0;
+ }
+diff --git a/render/fx_renderer/shaders/box_shadow.frag b/render/fx_renderer/shaders/box_shadow.frag
+index 1cab7b5..f693158 100644
+--- a/render/fx_renderer/shaders/box_shadow.frag
++++ b/render/fx_renderer/shaders/box_shadow.frag
+@@ -34,10 +34,11 @@ vec2 erf(vec2 x) {
+ }
+ 
+ // return the blurred mask along the x dimension
+-float roundedBoxShadowX(float x, float y, float sigma, float corner, vec2 halfSize) {
++float roundedBoxShadowX(float x, float y, float sigma, float extent, float corner, vec2 halfSize) {
+     float delta = min(halfSize.y - corner - abs(y), 0.0);
+     float curved = halfSize.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+-    vec2 integral = 0.5 + 0.5 * erf((x + vec2(-curved, curved)) * (sqrt(0.5) / sigma));
++    vec2 edges = clamp(x + vec2(-curved, curved), -extent, extent);
++    vec2 integral = 0.5 + 0.5 * erf(edges * (sqrt(0.5) / sigma));
+     return integral.y - integral.x;
+ }
+ 
+@@ -49,21 +50,25 @@ float roundedBoxShadow(vec2 lower, vec2 upper, vec2 point, float sigma, float co
+     point -= center;
+ 
+     // The signal is only non-zero in a limited range, so don't waste samples
++    float extent = sigma * 2.0;
+     float low = point.y - halfSize.y;
+     float high = point.y + halfSize.y;
+-    float start = clamp(-3.0 * sigma, low, high);
+-    float end = clamp(3.0 * sigma, low, high);
++    float start = clamp(-extent, low, high);
++    float end = clamp(extent, low, high);
+ 
+     // Accumulate samples (we can get away with surprisingly few samples)
+     float step = (end - start) / 4.0;
+     float y = start + step * 0.5;
+     float value = 0.0;
+     for (int i = 0; i < 4; i++) {
+-        value += roundedBoxShadowX(point.x, point.y - y, sigma, corner_radius, halfSize) * gaussian(y, sigma) * step;
++        value += roundedBoxShadowX(point.x, point.y - y, sigma, extent, corner_radius, halfSize) * gaussian(y, sigma) * step;
+         y += step;
+     }
+ 
+-    return value;
++    // Normalize the truncated gaussian
++    const float x_whole = 0.954644; // erf(2*sqrt(0.5))
++    const float y_sum = 0.963166;
++    return value / (x_whole * y_sum);
+ }
+ 
+ float corner_alpha(vec2 size, vec2 position, bool is_cutout,
 diff --git a/render/fx_renderer/shaders/mesh.frag b/render/fx_renderer/shaders/mesh.frag
 new file mode 100644
 index 0000000..e8768db
@@ -511,8 +871,34 @@ index 1bafd4f..a65204a 100644
  	'gradient.frag',
  	'corner_alpha.frag',
  	'quad.frag',
+diff --git a/render/fx_renderer/shaders/quad.frag b/render/fx_renderer/shaders/quad.frag
+index 93c9fe6..752e3b9 100644
+--- a/render/fx_renderer/shaders/quad.frag
++++ b/render/fx_renderer/shaders/quad.frag
+@@ -1,7 +1,7 @@
+ #define EFFECTS %d
+ 
+ #if !defined(EFFECTS)
+-#error "Missing shader preamble"
++#error Missing shader preamble
+ #endif
+ 
+ #ifdef GL_FRAGMENT_PRECISION_HIGH
+diff --git a/render/fx_renderer/shaders/tex.frag b/render/fx_renderer/shaders/tex.frag
+index 11e3102..e2e6c48 100644
+--- a/render/fx_renderer/shaders/tex.frag
++++ b/render/fx_renderer/shaders/tex.frag
+@@ -6,7 +6,7 @@
+ #define SOURCE_TEXTURE_EXTERNAL 3
+ 
+ #if !defined(SOURCE) || !defined(EFFECTS)
+-#error "Missing shader preamble"
++#error Missing shader preamble
+ #endif
+ 
+ #if SOURCE == SOURCE_TEXTURE_EXTERNAL
 diff --git a/types/scene/wlr_scene.c b/types/scene/wlr_scene.c
-index 9a9fcc0..19c5127 100644
+index 9a9fcc0..70a440f 100644
 --- a/types/scene/wlr_scene.c
 +++ b/types/scene/wlr_scene.c
 @@ -155,6 +155,7 @@ void wlr_scene_node_destroy(struct wlr_scene_node *node) {
@@ -560,7 +946,62 @@ index 9a9fcc0..19c5127 100644
  		return;
  	}
  
-@@ -824,11 +842,46 @@ static void scene_node_cleanup_when_disabled(struct wlr_scene_node *node,
+@@ -532,7 +550,21 @@ static void update_node_update_outputs(struct wlr_scene_node *node,
+ 	uint64_t active_outputs = 0;
+ 
+ 	if (!pixman_region32_empty(&node->visible)) {
+-		uint32_t visible_area = region_area(&node->visible);
++		struct wlr_scene_output *scene_output;
++
++		// Compute the region covered by all outputs, then intersect with the
++		// node's visible region
++		pixman_region32_t visible;
++		pixman_region32_init(&visible);
++		wl_list_for_each(scene_output, outputs, link) {
++			int width, height;
++			wlr_output_effective_resolution(scene_output->output, &width, &height);
++			pixman_region32_union_rect(&visible, &visible,
++				scene_output->x, scene_output->y, width, height);
++		}
++		pixman_region32_intersect(&visible, &visible, &node->visible);
++		uint32_t visible_area = region_area(&visible);
++		pixman_region32_fini(&visible);
+ 
+ 		// let's update the outputs in two steps:
+ 		//  - the primary outputs
+@@ -540,7 +572,6 @@ static void update_node_update_outputs(struct wlr_scene_node *node,
+ 		// This ensures that the enter/leave signals can rely on the primary output
+ 		// to have a reasonable value. Otherwise, they may get a value that's in
+ 		// the middle of a calculation.
+-		struct wlr_scene_output *scene_output;
+ 		wl_list_for_each(scene_output, outputs, link) {
+ 			if (scene_output == ignore) {
+ 				continue;
+@@ -564,9 +595,9 @@ static void update_node_update_outputs(struct wlr_scene_node *node,
+ 			uint32_t overlap = region_area(&intersection);
+ 			pixman_region32_fini(&intersection);
+ 
+-			// If the overlap accounts for less than 10% of the visible node area,
++			// If the overlap accounts for 10% of the visible node area or less,
+ 			// ignore this output
+-			if (overlap >= 0.1 * visible_area) {
++			if (overlap > 0.1 * visible_area) {
+ 				if (overlap >= largest_overlap) {
+ 					largest_overlap = overlap;
+ 					scene_buffer->primary_output = scene_output;
+@@ -578,11 +609,6 @@ static void update_node_update_outputs(struct wlr_scene_node *node,
+ 		}
+ 	}
+ 
+-	if (old_primary_output != scene_buffer->primary_output) {
+-		scene_buffer->prev_feedback_options =
+-			(struct wlr_linux_dmabuf_feedback_v1_init_options){0};
+-	}
+-
+ 	uint64_t old_active = scene_buffer->active_outputs;
+ 	scene_buffer->active_outputs = active_outputs;
+ 
+@@ -824,11 +850,46 @@ static void scene_node_cleanup_when_disabled(struct wlr_scene_node *node,
   * when disabling the node. Note that reparenting the node could lead to the node
   * being reparented to a disabled super tree.
   */
@@ -607,7 +1048,18 @@ index 9a9fcc0..19c5127 100644
  	if (!wlr_scene_node_coords(node, &x, &y)) {
  		// We assume explicit damage on a disabled tree means the node was just
  		// disabled.
-@@ -1661,6 +1714,22 @@ void wlr_scene_buffer_set_corner_radii(struct wlr_scene_buffer *scene_buffer,
+@@ -1150,9 +1211,9 @@ void wlr_scene_blur_set_transparency_mask_source(struct wlr_scene_blur *blur,
+ 	}
+ 
+ 	linked_node_destroy(&blur->transparency_mask_source);
+-	linked_node_destroy(&source->blur);
+ 
+ 	if (source != NULL) {
++		linked_node_destroy(&source->blur);
+ 		linked_node_init_link(&blur->transparency_mask_source, &source->blur);
+ 	}
+ 
+@@ -1661,6 +1722,22 @@ void wlr_scene_buffer_set_corner_radii(struct wlr_scene_buffer *scene_buffer,
  	scene_node_update(&scene_buffer->node, NULL);
  }
  
@@ -630,7 +1082,7 @@ index 9a9fcc0..19c5127 100644
  static struct wlr_texture *scene_buffer_get_texture(
  		struct wlr_scene_buffer *scene_buffer, struct wlr_renderer *renderer) {
  	if (scene_buffer->buffer == NULL || scene_buffer->texture != NULL) {
-@@ -1954,6 +2023,45 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
+@@ -1954,6 +2031,45 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
  	return (dst_lum->reference / src_lum->reference) * (src_lum->max / dst_lum->max);
  }
  
@@ -676,7 +1128,7 @@ index 9a9fcc0..19c5127 100644
  static void scene_entry_render(struct render_list_entry *entry, const struct render_data *data) {
  	struct wlr_scene_node *node = entry->node;
  	struct fx_gles_render_pass *fx_pass = fx_get_render_pass(data->render_pass);
-@@ -2042,7 +2150,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
+@@ -2042,7 +2158,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
  		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
  		struct fx_corner_radii buffer_corners = scene_buffer->corners;
  
@@ -685,7 +1137,7 @@ index 9a9fcc0..19c5127 100644
  			// TODO: Render blur/rounded corners/etc here:
  
  			// Render the buffer as a rect, this is likely to be more efficient
-@@ -2109,8 +2217,32 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
+@@ -2109,8 +2225,32 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
  			.clipped_region = {0},
  		};
  
@@ -720,7 +1172,7 @@ index 9a9fcc0..19c5127 100644
  
  		struct wlr_scene_output_sample_event sample_event = {
  			.output = data->output,
-@@ -2565,7 +2697,8 @@ static bool scene_node_invisible(struct wlr_scene_node *node) {
+@@ -2565,7 +2705,8 @@ static bool scene_node_invisible(struct wlr_scene_node *node) {
  	} else if (node->type == WLR_SCENE_NODE_BUFFER) {
  		struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
  
@@ -730,7 +1182,7 @@ index 9a9fcc0..19c5127 100644
  	} else if (node->type == WLR_SCENE_NODE_SHADOW) {
  		struct wlr_scene_shadow *shadow = wlr_scene_shadow_from_node(node);
  
-@@ -2760,7 +2893,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
+@@ -2760,7 +2901,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
  	}
  
  	struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
@@ -739,3 +1191,37 @@ index 9a9fcc0..19c5127 100644
  		return SCANOUT_INELIGIBLE;
  	}
  
+@@ -2912,6 +3053,12 @@ static bool apply_blur_region(struct wlr_scene_node *node, struct blur_data *blu
+ 	pixman_region32_t intersection;
+ 	pixman_region32_init(&intersection);
+ 	if (pixman_region32_intersect(&intersection, &expanded_damage, &node_visible_region)) {
++		struct wlr_output *output = render_data->output->output;
++		pixman_region32_intersect_rect(&intersection, &intersection,
++			0, 0, output->width, output->height);
++	}
++
++	if (!pixman_region32_empty(&intersection)) {
+ 		should_compensate_blur = true;
+ 
+ 		// Expand the render damage to re-render surrounding blur nodes
+@@ -3300,11 +3447,17 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
+ 		pixman_region32_init(&original_damage);
+ 		pixman_region32_copy(&original_damage, &render_data.damage);
+ 
+-		// Only compensate for blur artifacts when the damage doesn't span
++		// Only compensate for blur artifacts when the damage doesn't cover
+ 		// the whole output
++		const pixman_box32_t output_box = {
++			.x1 = 0,
++			.y1 = 0,
++			.x2 = buffer->width,
++			.y2 = buffer->height,
++		};
+ 		const bool full_damage =
+-			original_damage.extents.x2 - original_damage.extents.x1 >= output->width
+-			&& original_damage.extents.y2 - original_damage.extents.y1 >= output->height;
++			pixman_region32_contains_rectangle(&original_damage, &output_box) ==
++			PIXMAN_REGION_IN;
+ 
+ 		// The extra region we copy and paste onto the framebuffer after render
+ 		// for artifact removal

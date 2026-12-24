@@ -1,0 +1,7 @@
+timeout: 2
+
+/Arch Linux (CachyOS LTS)
+    protocol: linux
+    path: boot():/vmlinuz-linux-cachyos-lts
+    cmdline: root=UUID=UUID rw quiet processor.ignore_ppc=1 nowatchdog
+    module_path: boot():/initramfs-linux-cachyos-lts.img

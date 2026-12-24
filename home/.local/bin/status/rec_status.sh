@@ -25,6 +25,7 @@ fi
 # consumer side: video input streams with role Screen, or aimed at a node we cannot see.
 cons=$(jq -r '[.[]|select(.type=="PipeWire:Interface:Node")|.id] as $vis |
   .[]|select(.type=="PipeWire:Interface:Node")|.info.props|select(."media.class"=="Stream/Input/Video")|
+  select(."media.role"!="Camera")|
   select(."media.role"=="Screen" or ((."node.target"//null) as $t|$t!=null and (($vis|index($t))==null)))|
   (."application.name"//."media.name"//."node.name")' <<<"$dump" | sort -u | paste -sd, | sed 's/,/, /g')
 if [[ -n $cons ]]; then
@@ -41,15 +42,31 @@ mic=$(LC_ALL=C pactl list source-outputs 2>/dev/null | awk -F' = ' '
   /application.name = /{gsub(/"/,"",$2);n=$2}
   END{f(); for(k in a) printf "%s%s",(o++?", ":""),k}')
 # Camera users
-cam=$(for d in /dev/video*; do fuser "$d" 2>/dev/null; done | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -u | xargs -r -I{} cat /proc/{}/comm 2>/dev/null | sort -u | paste -sd, | sed 's/,/, /g')
+cam=$(for d in /dev/video*; do fuser "$d" 2>/dev/null; done | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -u | xargs -r -I{} cat /proc/{}/comm 2>/dev/null | sort -u)
+# Through the portal PipeWire holds the camera: name the programs that get the picture from it
+if grep -qE '^(pipewire|wireplumber)$' <<<"$cam"; then
+  via=$(jq -r '[.[]|select(.type=="PipeWire:Interface:Node")] as $n |
+    [$n[]|select(.info.props|(."media.class"=="Video/Source") and (."node.name"//""|test("^(v4l2|libcamera)")))|.id] as $c |
+    [.[]|select(.type=="PipeWire:Interface:Link")|select(.info["output-node-id"] as $o|$c|index($o))|.info["input-node-id"]] as $in |
+    $n[]|select(.id as $i|$in|index($i))|.info.props|(."application.name"//."node.name")' <<<"$dump" 2>/dev/null)
+  cam=$({ grep -vE '^(pipewire|wireplumber)$' <<<"$cam"; echo "$via"; } | grep . | sort -u)
+fi
+cam=$(paste -sd, <<<"$cam" | sed 's/,/, /g')
 
-head=$([[ $rec = 1 ]] && echo '<span color="#ff453a"><b>● RECORDING / SHARING</b></span>' || echo '<span color="#30d158"><b>○ Not being recorded</b></span>')
+cls=; [[ $rec = 1 ]] && cls=recording
+[[ -n $cam ]] && cls="${cls:+$cls }camera"
+case $cls in
+  recording) head='● RECORDING / SHARING' ;;
+  camera) head='● CAMERA IN USE' ;;
+  'recording camera') head='● SHARING, CAMERA IN USE' ;;
+esac
+[[ -n $cls ]] && head="<span color=\"#ff453a\"><b>$head</b></span>" || head='<span color="#30d158"><b>○ Not being recorded</b></span>'
 tip="$head
 $(line 󰹑 'Screen share' "$screen_apps")
 $(line 󰑋 'Recorder' "$recorders")
 $(line 󰍬 'Microphone' "$mic")
 $(line 󰄀 'Camera' "$cam")"
-jq -cn --arg t "$([[ $rec = 1 ]] && echo '●' || echo '○')" --arg c "$([[ $rec = 1 ]] && echo recording || echo idle)" --arg tip "$tip" \
+jq -cn --arg t "$([[ -n $cls ]] && echo '●' || echo '○')" --arg c "${cls:-idle}" --arg tip "$tip" \
   '{text:("<span color=\"#ff453a\">"+$t+"</span>"),class:$c,tooltip:$tip}'
 }
 exec 3< <(exec setpriv --pdeathsig TERM pw-mon --hide-props --hide-params 2>/dev/null); P=$!

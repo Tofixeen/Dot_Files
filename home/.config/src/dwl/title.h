@@ -398,7 +398,7 @@ titleup(void)
 		client_send_close(c);
 		break;
 	case TitleMin:
-		focusclient(c, 1);
+		focusclient(c, NULL, 1);
 		if (c == focustop(selmon))
 			minimizeclient(NULL);
 		break;

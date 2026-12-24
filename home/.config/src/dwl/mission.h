@@ -426,7 +426,7 @@ missionclose(Client *c)
 		return;
 	if (c && c->mon) {
 		selmon = c->mon;
-		focusclient(c, 1);
+		focusclient(c, NULL, 1);
 		arrange(selmon);
 		wl_list_for_each(k, &mission.cards, link)
 			if (k->c == c)

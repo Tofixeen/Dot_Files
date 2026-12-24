@@ -18,8 +18,8 @@ qs -c macbar &   # Quickshell bar (was: waybar &)
 rfkill block bluetooth &
 # Wayland notification daemon (Mako)
 # Notifications are shown by the bar (macbar/Notifications.qml); mako is only the D-Bus fallback
-# Night Shift from sunset to sunrise
-/home/tofix/.local/bin/nightshift auto &
+# Night Shift starts off; turn it on by hand (Super+Shift+H). "auto" instead of "off" follows the sun
+/home/tofix/.local/bin/nightshift off &
 # Clipboard management
 wl-paste --watch cliphist store &
 # Idle: lock after 5 min, screen off after 10 min, always lock before sleep

@@ -1,0 +1,26 @@
+# Static information about the filesystems.
+# See fstab(5) for details.
+
+# <file system> <dir> <type> <options> <dump> <pass>
+# /dev/mapper/cryptroot
+UUID=UUID	/         	btrfs     	rw,noatime,compress=zstd:3,ssd,space_cache=v2,subvol=/@	0 0
+
+# /dev/mapper/cryptroot
+UUID=UUID	/home     	btrfs     	rw,noatime,compress=zstd:3,ssd,space_cache=v2,subvol=/@home	0 0
+
+# /dev/mapper/cryptroot
+UUID=UUID	/var/log  	btrfs     	rw,noatime,compress=zstd:3,ssd,space_cache=v2,subvol=/@log	0 0
+
+# /dev/mapper/cryptroot
+UUID=UUID	/var/cache	btrfs     	rw,noatime,compress=zstd:3,ssd,space_cache=v2,subvol=/@cache	0 0
+
+# /dev/mapper/cryptroot
+UUID=UUID	/.snapshots	btrfs     	rw,noatime,compress=zstd:3,ssd,space_cache=v2,subvol=/@snapshots	0 0
+
+# /dev/sda1
+UUID=UUID      	/boot     	vfat      	rw,relatime,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro	0 2
+
+
+# hibernation: swapfile in its own subvolume (not in any snapshot), inside the LUKS volume
+UUID=UUID	/swap     	btrfs     	rw,noatime,ssd,space_cache=v2,subvol=/@swap	0 0
+/swap/swapfile	none	swap	defaults,pri=0	0 0

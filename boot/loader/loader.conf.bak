@@ -1,0 +1,4 @@
+default linux-zen
+timeout 1
+console-mode max
+beep no

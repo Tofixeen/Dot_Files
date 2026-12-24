@@ -109,6 +109,8 @@ edgedrag(void)
 	struct wlr_box b = grabbox;
 	int dx = (int)round(cursor->x - grabx), dy = (int)round(cursor->y - graby);
 
+	if (!c->mon) /* its monitor was unplugged meanwhile */
+		return;
 	if (grabedges & WLR_EDGE_TOP) /* keep the title bar out of the menu bar */
 		dy = MAX(dy, MIN(0, c->mon->w.y - grabbox.y));
 	b.width += grabedges & WLR_EDGE_LEFT ? -dx : grabedges & WLR_EDGE_RIGHT ? dx : 0;

@@ -69,6 +69,7 @@ Scope {
         stdout: StdioCollector { onStreamFinished: if (sp.open) sp.clips = text.split("\n").filter(l => l) } }
     Process { id: binsP; command: ["sh", "-c", "IFS=:; for d in $PATH; do ls \"$d\" 2>/dev/null; done | sort -u; echo; awk '!/^[|#@]/{split($1,a,\",\"); print a[1]}' ~/.ssh/known_hosts 2>/dev/null | sort -u"]
         stdout: StdioCollector { onStreamFinished: { const p = text.split("\n\n"); sp.bins = p[0].split("\n"); sp.hosts = (p[1] || "").split("\n").filter(h => h) } } }
+    FontLoader { id: emojiFont; source: sp.mode === "emoji" ? "file://" + Quickshell.env("HOME") + "/.local/share/fonts/NotoColorEmoji/NotoColorEmoji.ttf" : "" }
     FileView { id: emojiF; path: sp.mode === "emoji" ? Quickshell.shellDir + "/emoji.tsv" : ""
         onLoaded: sp.emoji = text().split("\n").filter(l => l).map(l => l.split("\t")) }
     FileView { id: useF; path: sp.s.stateDir + "apps.json"; printErrors: false
@@ -120,6 +121,9 @@ Scope {
         run: () => Quickshell.execDetached(["setsid", "-f", "st", "-e", "sh", "-c", cmd + "; echo; exec \"${SHELL:-sh}\""]),
         alt: () => Quickshell.execDetached(["sh", "-c", cmd]) } }
     function copy(txt) { Quickshell.execDetached(["wl-copy", "--", txt]) }
+    // into the text field in use, in any program: Shift+Insert pastes the primary selection in terminals and the clipboard elsewhere
+    // (paste-key, not wtype: X11 programs read wtype's Insert as Escape)
+    function paste(txt) { Quickshell.execDetached(["sh", "-c", 'wl-copy -- "$1"; wl-copy -p -- "$1"; sleep 0.1; exec "$HOME/.local/bin/paste-key"', "paste", txt]) }
     function web(w) { return { t: "Search the Web for “" + w + "”", d: "DuckDuckGo", g: "\u{F059F}",
         run: () => Quickshell.execDetached(["xdg-open", "https://duckduckgo.com/?q=" + encodeURIComponent(w)]) } }
     readonly property var results: {
@@ -132,7 +136,7 @@ Scope {
             return { t: img ? "Image" : x.trim(), d: img ? img[1] : "", g: img ? "\u{F02E9}" : "\u{F018F}",
                      run: () => Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | cliphist decode | wl-copy", "clip", c]) } });
         if (mode === "emoji") return emoji.filter(e => l.split(" ").every(w => e[1].includes(w))).slice(0, 200)
-            .map(e => ({ t: e[1], d: "Copy", big: e[0], run: () => copy(e[0]) }));
+            .map(e => ({ t: e[1], d: "Paste", big: e[0], run: () => paste(e[0]), alt: () => copy(e[0]) }));
         if (q.startsWith("?")) return q.length > 1 ? [web(q.slice(1).trim())] : [];
         const r = [];
         const sum = calc;   // calc is cleared before the action runs
@@ -230,7 +234,7 @@ Scope {
                     Image { x: 12; width: 28; height: 28; anchors.verticalCenter: parent.verticalCenter; visible: !!row.modelData.icon
                         sourceSize: Qt.size(56, 56); asynchronous: true; source: row.modelData.icon ?? "" }
                     Text { x: 12; width: 28; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter
-                        text: row.modelData.big ?? row.modelData.g ?? ""; color: row.lit ? "white" : Theme.panel.ink; font.family: row.modelData.big ? Theme.font : Theme.sym; font.pixelSize: 21 }
+                        text: row.modelData.big ?? row.modelData.g ?? ""; color: row.lit ? "white" : Theme.panel.ink; font.family: row.modelData.big ? emojiFont.name || "Noto Color Emoji" : Theme.sym; font.pixelSize: 21 }
                     Text { anchors { left: parent.left; leftMargin: 52; right: sub.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
                         text: row.modelData.t; textFormat: Text.PlainText; maximumLineCount: 1; elide: Text.ElideRight; color: row.lit ? "white" : Theme.panel.ink; font.family: Theme.font; font.pixelSize: 15 }
                     Text { id: sub; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }

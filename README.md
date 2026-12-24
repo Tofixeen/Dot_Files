@@ -19,6 +19,7 @@ It runs these steps. Each one also works alone (`install.sh home`) and can be re
 | `repos` | Adds the CachyOS repositories (with their official script) and multilib |
 | `packages` | Installs all programs with pacman and paru, pipx programs, VS Code extensions |
 | `home` | Copies `home/`, downloads the WhiteSur icons, sets a plain `#222222` wallpaper and the colours |
+| `look` | Cursor theme (AUR), GTK settings in dconf (theme, fonts, dark mode), Microsoft fonts for Wine |
 | `build` | Downloads scenefx 0.5, adds the local patch, compiles it, dwl, st and the bar's helpers |
 | `floorp` | Makes the Floorp profile, downloads its extensions |
 | `system` | Copies `system/` to `/`; the T480 files only on a T480 |
@@ -37,11 +38,11 @@ Left to do by hand:
 - MATLAB needs its own installer files and licence before the AUR package builds.
 - Tell git who you are: `git config --global user.name "…"` and `user.email "…"`.
 - Log in to the programs again. Copy keys, passwords, mail accounts, documents, uBlock settings and wallpapers yourself, then choose one with `set-wallpaper`.
-- Boot loader, disk encryption, swap file and snapper: see `system/reference/`. These files are never installed.
+- Boot loader (Limine), disk encryption, swap file and snapper: use `boot/` and `system/reference/` as a guide. These files are never installed, because a wrong disk id stops the machine from starting. Replace each `UUID` with your own (`lsblk -f`). In `mkinitcpio.conf`, `FILES=()` is emptied on purpose.
 
 ## How it fits together
 
-Login on tty1 → `~/.config/zsh/.zprofile` → `startdwl` (sets the environment) → `dwl` → `autostart.sh` (bar, wallpaper, Night Shift, clipboard history, idle lock).
+Login on tty1 → `~/.config/zsh/.zprofile` → `startdwl` (sets the environment) → `dwl` → `autostart.sh` (bar, wallpaper, clipboard history, idle lock).
 
 | Part | Program | Where |
 |---|---|---|
@@ -63,7 +64,8 @@ This repo is a **copy** of those files:
 | `home/` | Mirror of `$HOME`: `.config` with the sources of dwl and st, scripts, shell files, the Notaty add-on |
 | `system/common/` | Files from `/etc` that fit any machine |
 | `system/t480/` | Power, fan and driver files for a ThinkPad T480 |
-| `system/reference/` | `fstab`, `mkinitcpio.conf`, kernel line, snapper: to read, never installed. Not on GitHub |
+| `boot/` | The config files of `/boot`: Limine with its kernel entries, systemd-boot, older versions; `LIST.txt` names every file there. Kernels, initramfs images and EFI programs are left out. To read, never installed |
+| `system/reference/` | `mkinitcpio.conf`, kernel line, `fstab`; also snapper, locale, Docker, libvirt. Disk ids are masked. To read, never installed |
 | `floorp/` | Browser look, `user.js` with my overrides (less memory, CPU and GPU), settings made inside Floorp, extensions |
 | `packages/` | Lists of programs and services |
 
@@ -315,7 +317,7 @@ cp st ~/.local/bin/st.new && mv ~/.local/bin/st.new ~/.local/bin/st
 
 ### Night Shift, screens, programs at login
 
-- Night Shift: `nightshift warm 3800` sets how warm (2700 to 6000), `nightshift auto` follows the sun.
+- Night Shift: `nightshift warm 3800` sets how warm (2700 to 6000), `nightshift auto` follows the sun until logout. It is off at login.
 - Screens: `~/.config/kanshi/config`. `wlr-randr` lists the names.
 - Programs at login: add a line that ends with `&` to `~/.local/bin/session/autostart.sh`. The times until locking and screen off are there too.
 - Default programs for file types: `~/.config/mimeapps.list`.

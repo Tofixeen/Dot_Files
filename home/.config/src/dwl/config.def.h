@@ -125,6 +125,11 @@ static const Layout layouts[] = {
     {"><>", NULL}, /* no layout function means floating behavior */
     {"[M]", monocle},
 };
+/* the layout each tag starts with, e.g. [0] = &layouts[1] makes tag 1 floating;
+ * tags that are not listed start with the one of the monitor rule below */
+static const Layout *const taglayouts[TAGCOUNT] = {
+    [0] = NULL,
+};
 
 /* monitors */
 static const MonitorRule monrules[] = {

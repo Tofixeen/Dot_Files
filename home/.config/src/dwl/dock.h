@@ -24,7 +24,7 @@ dockactivate(struct wl_listener *listener, void *data)
 	selmon = c->mon;
 	if (!VISIBLEON(c, selmon))
 		viewmon(selmon, c->tags & -c->tags);
-	focusclient(c, 1);
+	focusclient(c, NULL, 1);
 	arrange(selmon);
 	missionclose(c);
 }
