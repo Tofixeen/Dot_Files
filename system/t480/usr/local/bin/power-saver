@@ -1,0 +1,5 @@
+#!/bin/bash
+# Toggle manual power saver mode (no turbo, no hyperthreading on battery)
+if [ -e /run/power-saver ]; then sudo rm /run/power-saver; echo "saver off"
+else sudo touch /run/power-saver; echo "saver on"; fi
+sudo /usr/local/bin/rapl-cap; echo "mode: $(cat /run/power-mode)  threads: $(nproc)"

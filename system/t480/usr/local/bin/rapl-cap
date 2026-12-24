@@ -1,0 +1,56 @@
+#!/bin/bash
+# 3 modes: ac = turbo+HT | battery = no turbo, HT on | saver = no turbo, no HT
+# Saver is on while /run/power-saver exists (default on battery, toggle: power-saver) and always at charge <= 30%
+sleep 2   # let TLP finish its own switch first
+ac=$(cat /sys/class/power_supply/AC*/online 2>/dev/null | head -1)
+now=0; full=0
+for b in /sys/class/power_supply/BAT*; do
+  now=$((now + $(cat $b/energy_now))); full=$((full + $(cat $b/energy_full)))
+done
+pct=$(( full > 0 ? now*100/full : 100 ))
+
+# Low Power is the default on battery: switched on at every unplug (or boot on battery), cleared on AC.
+# Turning it off in the bar holds until the next plug/unplug.
+prev=$(cat /run/power-mode 2>/dev/null)
+if [ "$ac" = 1 ]; then rm -f /run/power-saver
+elif [ -z "$prev" ] || [ "$prev" = ac ]; then touch /run/power-saver; fi
+
+if [ "$ac" = 1 ]; then mode=ac
+elif [ -e /run/power-saver ] || [ $pct -le 30 ]; then mode=saver
+else mode=battery; fi
+
+# Keep TLP's profile in step (SAV only exists here, PRF/BAL are auto-switched by TLP)
+case $mode in
+  ac)      want=performance ;;
+  battery) want=balanced ;;
+  saver)   want=power-saver ;;
+esac
+cur=$(tlp-stat -s 2>/dev/null | sed -n 's/^TLP profile *= *\([a-z-]*\).*/\1/p')
+# Bring hyperthreads online first: a CPU that comes online after TLP ran keeps its old limits
+S=/sys/devices/system/cpu/smt/control; back=0
+if [ "$mode" != saver ] && [ "$(cat $S)" = off ]; then echo on > $S 2>/dev/null && back=1; fi
+# CPUs disagreeing on their limits means some missed the last switch
+uneven=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference 2>/dev/null | sort -u | wc -l)
+if [ "$cur" != "$want" ] || [ $back = 1 ] || [ "$uneven" -gt 1 ]; then tlp $want >/dev/null 2>&1; fi
+
+case $mode in
+  ac)      turbo=0; smt=on;  aspm=default;        bright=60 ;;
+  battery) turbo=1; smt=on;  aspm=powersupersave; bright=10 ;;
+  saver)   turbo=1; smt=off; aspm=powersupersave; bright=10 ;;
+esac
+
+echo $turbo > /sys/devices/system/cpu/intel_pstate/no_turbo
+[ "$(cat /sys/devices/system/cpu/smt/control)" != "$smt" ] && echo $smt > /sys/devices/system/cpu/smt/control 2>/dev/null
+echo $aspm > /sys/module/pcie_aspm/parameters/policy 2>/dev/null || true
+old=$(cat /run/power-mode 2>/dev/null)
+if [ "$old" != "$mode" ]; then
+  # Brightness follows the charger only: switching Low Power on or off keeps the one you chose
+  case $old:$mode in
+    battery:saver|saver:battery) ;;
+    *) B=/sys/class/backlight/intel_backlight; m=$(cat $B/max_brightness)
+       echo $(( (m*bright+99)/100 )) > $B/brightness ;;
+  esac
+  # sched_ext scheduler: full speed on AC, power saving on battery/saver
+  command -v scxctl >/dev/null && scxctl switch --mode $([ "$mode" = ac ] && echo auto || echo powersave) >/dev/null 2>&1
+  echo $mode > /run/power-mode
+fi

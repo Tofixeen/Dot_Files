@@ -1,0 +1,13 @@
+#!/bin/sh
+# rofi script mode: "12*1.14", "20 usd to egp", "5 km to mi" are calculated;
+# "?words" searches the web. Enter on a result copies it.
+printf '\0prompt\037Calc\n\0message\037Type a sum or a unit conversion and press Enter  ·  ?words searches the web\n'
+case $ROFI_RETV in
+1)	printf '%s' "$ROFI_INFO" | wl-copy; notify-send "Copied" "$ROFI_INFO"; pkill -x rofi ;;
+2)	case $1 in
+	\?*)	q=$(printf %s "${1#\?}" | jq -sRr '@uri')
+		setsid -f xdg-open "https://duckduckgo.com/?q=$q" >/dev/null 2>&1 ;;
+	*)	r=$(timeout 3 qalc -t -- "$1" 2>/dev/null | tail -1)
+		printf '%s\0info\037%s\037icon\037accessories-calculator\n' "${1} = ${r:-?}" "$r" ;;
+	esac ;;
+esac

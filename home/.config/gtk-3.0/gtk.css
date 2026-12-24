@@ -1,0 +1,88 @@
+@import url("file:///home/tofix/.cache/theme/gtk.css");
+/* ==========================================================================
+   GTK 3 File Chooser & Application Styling (macOS Accent)
+   ========================================================================== */
+
+@define-color theme_selected_bg_color @th_accent;
+@define-color theme_selected_fg_color @th_onaccent;
+@define-color accent_color @th_accent;
+@define-color accent_bg_color @th_accent;
+@define-color accent_fg_color @th_onaccent;
+
+@define-color window_bg_color @th_bg;
+@define-color window_fg_color @th_fg;
+@define-color view_bg_color @th_bg;
+@define-color view_fg_color @th_fg;
+@define-color headerbar_bg_color @th_surface;
+@define-color sidebar_bg_color @th_surface;
+@define-color popover_bg_color @th_surface;
+@define-color dialog_bg_color @th_surface;
+@define-color card_bg_color @th_raised;
+
+/* Universal selection highlighting */
+*:selected,
+*:selected:focus {
+    background-color: @th_accent;
+    color: @th_onaccent;
+}
+
+/* File chooser and standard treeviews / iconviews */
+treeview.view:selected,
+treeview.view:selected:focus,
+treeview.view:selected:hover,
+iconview:selected,
+iconview:selected:focus,
+iconview:selected:hover,
+.view:selected,
+.view:selected:focus,
+.view text:selected,
+iconview text:selected {
+    background-color: @th_accent;
+    color: @th_onaccent;
+}
+
+/* Specific GTK3 file chooser list / tree / placessidebar styling */
+filechooser treeview.view:selected,
+filechooser treeview.view:selected:focus,
+filechooser iconview:selected,
+filechooser iconview:selected:focus,
+filechooser .sidebar treeview.view:selected,
+placessidebar row:selected,
+placessidebar row:selected:focus {
+    background-color: @th_accent;
+    color: @th_onaccent;
+}
+
+/* Ensure text and cells inside selected rows are white */
+treeview.view:selected cell,
+treeview.view:selected text,
+filechooser treeview.view:selected cell,
+filechooser treeview.view:selected text,
+placessidebar row:selected label {
+    color: @th_onaccent;
+}
+
+/* Headerbar and dialog buttons */
+headerbar {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+button {
+    border-radius: 6px;
+}
+
+button.suggested-action {
+    background-color: @th_accent;
+    color: @th_onaccent;
+}
+
+/* sidebar lighter than the content, toolbar and menus on their own shade */
+placessidebar, .sidebar, .sidebar .view, .sidebar treeview.view:not(:selected) { background-color: @th_surface; }
+menubar, toolbar, .primary-toolbar, statusbar { background-color: @th_surface; }
+toolbar, .primary-toolbar { border-bottom: 1px solid alpha(black, 0.45); }
+paned > separator { background-color: alpha(black, 0.55); min-width: 1px; }
+.view, iconview, treeview.view { background-color: @th_bg; color: @th_fg; }
+.view:selected, iconview:selected, treeview.view:selected { background-color: @th_accent; color: @th_onaccent; }
+entry { background-color: alpha(black, 0.30); border-radius: 8px; }
+menu, .menu { background-color: @th_raised; border: 1px solid alpha(white, 0.14); }
+menuitem:hover { background-color: @th_accent; color: @th_onaccent; }

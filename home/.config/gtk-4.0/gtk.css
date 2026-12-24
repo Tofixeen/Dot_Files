@@ -1,0 +1,169 @@
+@import url("file:///home/tofix/.cache/theme/gtk.css");
+/* ==========================================================================
+   macOS Big Sur / Sonoma Inspired GTK4 / Libadwaita Style
+   ========================================================================== */
+
+/* --- macOS Core Color Variables --- */
+@define-color accent_color @th_accent;
+@define-color accent_bg_color @th_accent;
+@define-color accent_fg_color @th_onaccent;
+
+@define-color destructive_color #ff3b30;
+@define-color destructive_bg_color #ff3b30;
+@define-color destructive_fg_color #ffffff;
+
+@define-color success_color #34c759;
+@define-color success_bg_color #34c759;
+@define-color success_fg_color #ffffff;
+
+@define-color warning_color #ff9500;
+@define-color warning_bg_color #ff9500;
+@define-color warning_fg_color #ffffff;
+
+@define-color error_color #ff3b30;
+@define-color error_bg_color #ff3b30;
+@define-color error_fg_color #ffffff;
+
+@define-color window_bg_color @th_bg;
+@define-color window_fg_color @th_fg;
+
+@define-color view_bg_color @th_bg;
+@define-color view_fg_color @th_fg;
+
+@define-color headerbar_bg_color @th_surface;
+@define-color headerbar_fg_color #f5f5f7;
+@define-color headerbar_border_color rgba(255, 255, 255, 0.08);
+@define-color headerbar_backdrop_color @th_bg;
+
+@define-color sidebar_bg_color @th_surface;
+@define-color sidebar_fg_color #e1e1e6;
+@define-color sidebar_backdrop_color @th_surface;
+@define-color sidebar_border_color rgba(255, 255, 255, 0.07);
+
+@define-color card_bg_color rgba(255, 255, 255, 0.06);
+@define-color card_fg_color #f5f5f7;
+@define-color card_border_color rgba(255, 255, 255, 0.08);
+
+@define-color dialog_bg_color @th_surface;
+@define-color dialog_fg_color #f5f5f7;
+
+@define-color popover_bg_color @th_surface;
+@define-color popover_fg_color #f5f5f7;
+
+@define-color shade_color rgba(0, 0, 0, 0.4);
+@define-color scrollbar_outline_color rgba(0, 0, 0, 0.5);
+
+/* --- Window & Surface Styling --- */
+/* The window is see-through so dwl's blur shows in the sidebar; the content
+ * and the toolbar are solid, which keeps names and icons easy to read.
+ * Square here: dwl rounds every window. */
+window.background { border-radius: 0; background-color: alpha(@th_surface, 0.72); }
+.nautilus-window .sidebar-pane,
+.sidebar-pane { background-color: transparent; color: @th_fg; border-right: 1px solid alpha(black, 0.55); }
+.sidebar-pane headerbar { background: none; border-bottom: none; box-shadow: none; }
+.content-pane { background-color: @th_bg; }
+.content-pane headerbar, headerbar {
+    min-height: 46px;
+    padding: 0 8px;
+    box-shadow: none;
+}
+.content-pane .top-bar { background-color: @th_surface; border-bottom: 1px solid alpha(black, 0.45); box-shadow: none; }
+.content-pane headerbar { background: none; border-bottom: none; }
+.nautilus-grid-view, .nautilus-list-view, .nautilus-list-view listview { background-color: @th_bg; }
+
+/* --- Universal Text Selection --- */
+selection {
+    background-color: @th_accent;
+    color: @th_onaccent;
+}
+
+/* --- Base Selection Rules (Overrides Libadwaita transparent tint) --- */
+row:selected,
+child:selected,
+gridview > child:selected,
+flowbox > flowboxchild:selected,
+listview > row:selected,
+list > row:selected,
+columnview > listview > row:selected {
+    background-color: @th_accent;
+    color: @th_onaccent;
+    outline-color: transparent;
+}
+
+row:selected:hover,
+child:selected:hover,
+gridview > child:selected:hover,
+flowbox > flowboxchild:selected:hover,
+listview > row:selected:hover,
+list > row:selected:hover,
+columnview > listview > row:selected:hover {
+    background-color: shade(@th_accent, 0.9);
+    color: @th_onaccent;
+}
+
+/* --- Nautilus Specific Highlighting (Grid, List, and Cells) --- */
+.nautilus-grid-view gridview > child:selected,
+.nautilus-grid-view gridview > child.activatable:selected,
+.nautilus-grid-view .nautilus-view-cell:selected,
+.nautilus-list-view columnview > listview > row:selected,
+.nautilus-list-view columnview > listview > row.activatable:selected,
+.nautilus-network-view listview > row:selected {
+    background-color: @th_accent;
+    color: @th_onaccent;
+}
+
+.nautilus-grid-view gridview > child:selected label,
+.nautilus-grid-view gridview > child:selected .nautilus-view-cell label,
+.nautilus-grid-view gridview > child:selected image,
+.nautilus-list-view columnview > listview > row:selected label,
+.nautilus-list-view columnview > listview > row:selected image,
+.nautilus-list-view columnview > listview > row:selected cell,
+.nautilus-network-view listview > row:selected label {
+    color: @th_onaccent;
+}
+
+.nautilus-grid-view gridview > child:selected:hover,
+.nautilus-list-view columnview > listview > row:selected:hover {
+    background-color: shade(@th_accent, 0.9);
+    color: @th_onaccent;
+}
+
+/* Hover effects for unselected items */
+.nautilus-grid-view gridview > child:hover:not(:selected),
+flowbox > flowboxchild:hover:not(:selected),
+columnview > listview > row:hover:not(:selected),
+listview > row:hover:not(:selected),
+list > row:hover:not(:selected) {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* --- Sidebar --- */
+.navigation-sidebar row, .sidebar-pane row { border-radius: 7px; min-height: 30px; margin: 1px 8px; font-weight: 500; }
+.sidebar-pane row image { color: @th_accent; }
+.sidebar-pane row:selected, .navigation-sidebar row:selected { background-color: @th_accent; color: @th_onaccent; }
+.sidebar-pane row:selected label, .sidebar-pane row:selected image { color: @th_onaccent; }
+
+/* --- Grid and list --- */
+.nautilus-grid-view gridview > child { border-radius: 10px; }
+.nautilus-list-view columnview > header { background-color: @th_surface; border-bottom: 1px solid alpha(black, 0.45); }
+.nautilus-list-view columnview > header label { color: alpha(@th_fg, 0.7); font-size: 0.9em; }
+.nautilus-list-view columnview > listview > row:nth-child(even):not(:selected):not(:hover) { background-color: alpha(white, 0.035); }
+
+/* --- Buttons & controls --- */
+button { border-radius: 7px; transition: background-color 150ms ease-out; }
+headerbar button { min-height: 28px; }
+button.suggested-action { background-color: @th_accent; color: @th_onaccent; }
+button.suggested-action:hover { background-color: shade(@th_accent, 0.9); }
+
+/* path and search field: one dark well, the current folder in bold */
+.nautilus-pathbar{ background-color: alpha(black, 0.30); border: 1px solid alpha(white, 0.09); border-radius: 8px; }
+.nautilus-pathbar button{ color: alpha(@th_fg, 0.65); }
+.nautilus-pathbar button:hover{ color: @th_fg; }
+.nautilus-pathbar .current-dir{ color: @th_fg; font-weight: 700; }
+entry { border-radius: 8px; background-color: alpha(black, 0.30); }
+entry:focus-within { box-shadow: 0 0 0 2px alpha(@th_accent, 0.5); }
+
+/* --- Menus --- */
+popover > contents { background-color: @th_raised; border: 1px solid alpha(white, 0.14); border-radius: 12px; }
+popover modelbutton { border-radius: 7px; min-height: 26px; }
+popover modelbutton:hover, popover modelbutton:selected { background-color: @th_accent; color: @th_onaccent; }

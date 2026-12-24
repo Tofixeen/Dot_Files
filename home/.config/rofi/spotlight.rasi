@@ -1,0 +1,23 @@
+/* Spotlight-style launcher; colours come from the wallpaper through macos.rasi */
+@import "macos.rasi"
+window { width: 680px; location: north; anchor: north; y-offset: 20%; border-radius: 18px; }
+mainbox { padding: 0; spacing: 0; children: [ inputbar, message, listview, mode-switcher ]; }
+inputbar { padding: 16px 20px; spacing: 14px; children: [ icon-search, entry, num-filtered-rows ]; }
+icon-search { expand: false; filename: "system-search"; size: 26px; vertical-align: 0.5; }
+entry { font: "Inter 19"; placeholder: "Search"; vertical-align: 0.5; }
+num-filtered-rows { expand: false; text-color: @dim; vertical-align: 0.5; }
+message { padding: 4px 22px 10px; }
+listview { lines: 7; padding: 8px 10px; spacing: 2px; border: 1px 0 0; fixed-height: false; }
+element { padding: 8px 12px; spacing: 14px; border-radius: 10px; }
+element-icon { size: 30px; }
+element-text { font: "Inter 12"; }
+mode-switcher { padding: 8px 10px; spacing: 6px; border: 1px 0 0; border-color: @line; }
+button { padding: 6px; border-radius: 8px; font: "Inter 10"; }
+button selected { background-color: @accent; text-color: @onaccent; }
+/* Tahoe Spotlight: translucent glass over dwl's live blur, soft light rim, pill selection */
+window { border-radius: 26px; background-color: @glass; border: 1px; border-color: @rim; }
+listview { border-color: @rim; }
+mode-switcher { border-color: @rim; }
+element { border-radius: 12px; }
+element selected { background-color: @accent; }
+button { border-radius: 12px; }

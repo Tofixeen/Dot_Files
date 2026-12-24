@@ -1,0 +1,1 @@
+apps/quran.sh

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Bluetooth devices in a terminal (Super+Shift+N): switches Bluetooth on, then opens bluetui.
+# Switch it off again in the bar.
+"$HOME/.local/bin/bluetooth-ctl.sh" on || { notify-send -a Bluetooth "Bluetooth" "Could not switch it on."; exit 1; }
+exec st -T bluetui -e bluetui

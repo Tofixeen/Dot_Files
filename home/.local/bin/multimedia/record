@@ -1,0 +1,24 @@
+#!/bin/sh
+# Record a part of the screen with wf-recorder (Super+R); the second press stops it.
+# record [sound]     sound: with what the computer plays
+# The bar shows its red dot meanwhile. Films end up in ~/Videos/Recordings.
+pid=$XDG_RUNTIME_DIR/record.pid
+if [ -s "$pid" ] && kill -INT "$(cat "$pid")" 2>/dev/null; then exit; fi
+
+dir=$HOME/Videos/Recordings; file=$dir/$(date +%Y-%m-%d_%H-%M-%S).mp4; log=$XDG_RUNTIME_DIR/record.log
+c=$(sed -n 's/^accent=//p' "$HOME/.cache/theme/sh" 2>/dev/null)
+geom=$(slurp -d -b 00000066 -c "#${c:-0a84ff}ff" -w 2) || exit 0
+mkdir -p "$dir"
+[ "$1" = sound ] && a="--audio=$(pactl get-default-sink).monitor"
+
+rec() { wf-recorder -g "$geom" -f "$file" ${a:+"$a"} "$@" >"$log" 2>&1 & echo $! >"$pid"; wait $!; }
+# the video chip does the work; without it (odd sizes, driver trouble) the CPU
+rec -c h264_vaapi -d /dev/dri/renderD128
+[ -s "$file" ] || rec -c libx264 -p preset=veryfast -x yuv420p
+rm -f "$pid"
+if [ -s "$file" ]; then
+	printf 'file://%s\r\n' "$file" | wl-copy --type text/uri-list
+	notify-send "Recording saved" "${file#"$HOME"/}"
+else
+	notify-send "Recording failed" "$(tail -n 1 "$log")"
+fi

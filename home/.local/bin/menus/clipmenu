@@ -1,0 +1,4 @@
+#!/bin/sh
+# Clipboard history: Spotlight's clipboard section, or rofi when the bar is not running.
+qs -c macbar ipc call bar spotlight clip >/dev/null 2>&1 && exit
+cliphist list | "$HOME/.local/bin/dmenu" -p "Clipboard:" | cliphist decode | wl-copy

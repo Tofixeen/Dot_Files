@@ -1,0 +1,741 @@
+diff --git a/include/render/fx_renderer/fx_renderer.h b/include/render/fx_renderer/fx_renderer.h
+index ba6cc4b..11c6cef 100644
+--- a/include/render/fx_renderer/fx_renderer.h
++++ b/include/render/fx_renderer/fx_renderer.h
+@@ -199,6 +199,10 @@ struct fx_renderer {
+ 		struct tex_shader tex_effects_rgbx;
+ 		struct tex_shader tex_effects_ext;
+ 
++		struct mesh_shader mesh_rgba;
++		struct mesh_shader mesh_rgbx;
++		struct mesh_shader mesh_ext;
++
+ 		struct box_shadow_shader box_shadow;
+ 		struct blur_shader blur1;
+ 		struct blur_shader blur2;
+diff --git a/include/render/fx_renderer/shaders.h b/include/render/fx_renderer/shaders.h
+index f3a2bd5..2ec353b 100644
+--- a/include/render/fx_renderer/shaders.h
++++ b/include/render/fx_renderer/shaders.h
+@@ -132,6 +132,15 @@ struct tex_shader {
+ bool link_tex_program(struct tex_shader *shader, enum fx_tex_shader_source source,
+ 		bool effects);
+ 
++struct mesh_shader {
++	GLuint program;
++	GLint pos, shape;
++	GLint proj, tex_proj, tex, alpha;
++	GLint size, radius, border, border_color;
++};
++
++bool link_mesh_program(struct mesh_shader *shader, enum fx_tex_shader_source source);
++
+ struct box_shadow_shader {
+ 	GLuint program;
+ 	GLint proj;
+diff --git a/include/scenefx/render/pass.h b/include/scenefx/render/pass.h
+index 0ef3750..b9e4b75 100644
+--- a/include/scenefx/render/pass.h
++++ b/include/scenefx/render/pass.h
+@@ -47,6 +47,22 @@ struct fx_render_texture_options {
+ 	struct fx_corner_fradii corners;
+ 	bool discard_transparent;
+ 	struct clipped_fregion clipped_region;
++	bool corners_only; // internal: the area without corners was drawn already
++};
++
++struct fx_mesh_vertex {
++	float pos_x, pos_y; // on the output
++	float x, left, right, v; // see struct wlr_scene_mesh_row
++};
++
++struct fx_render_mesh_options {
++	struct wlr_render_texture_options base; // dst_box is unused, clip is required
++	const struct fx_mesh_vertex *vertices; // triangle strip
++	int vertices_len;
++	float width, height; // of the flat picture; corners and border in the same unit
++	struct fx_corner_radii corners;
++	float border;
++	float border_color[4]; // premultiplied
+ };
+ 
+ struct fx_render_rect_options {
+@@ -132,6 +148,12 @@ void fx_render_pass_add_rounded_rect(struct fx_gles_render_pass *render_pass,
+ void fx_render_pass_add_rounded_rect_grad(struct fx_gles_render_pass *render_pass,
+ 	const struct fx_render_rounded_rect_grad_options *options);
+ 
++/**
++ * Render a picture bent row by row.
++ */
++void fx_render_pass_add_mesh(struct fx_gles_render_pass *pass,
++	const struct fx_render_mesh_options *options);
++
+ /**
+  * Render a box shadow.
+  */
+diff --git a/include/scenefx/types/wlr_scene.h b/include/scenefx/types/wlr_scene.h
+index ac1bc49..047208e 100644
+--- a/include/scenefx/types/wlr_scene.h
++++ b/include/scenefx/types/wlr_scene.h
+@@ -270,6 +270,8 @@ struct wlr_scene_buffer {
+ 
+ 	struct fx_corner_radii corners;
+ 	struct linked_node blur;
++
++	struct wlr_scene_mesh *mesh; // NULL: a plain rectangle
+ };
+ 
+ /** A viewport for an output in the scene-graph */
+@@ -995,4 +997,36 @@ void wlr_scene_layer_surface_v1_configure(
+ struct wlr_scene_tree *wlr_scene_drag_icon_create(
+ 	struct wlr_scene_tree *parent, struct wlr_drag_icon *drag_icon);
+ 
++/** One horizontal cut through a bent picture, relative to its node */
++struct wlr_scene_mesh_row {
++	float y, left, right;
++	float v; // 0 = top of the picture, 1 = bottom
++};
++
++#define WLR_SCENE_MESH_MAX_ROWS 128
++
++struct wlr_scene_mesh {
++	struct wlr_scene_mesh_row rows[WLR_SCENE_MESH_MAX_ROWS];
++	int rows_len;
++	float width, height; // of the flat picture
++	float border; // drawn around the picture
++	float border_color[4]; // premultiplied
++};
++
++/**
++ * Draw the buffer bent to the rows of the mesh (copied), in one draw call.
++ * The destination size must be set to a box that holds all of it.
++ * NULL makes it a rectangle again.
++ */
++void wlr_scene_buffer_set_mesh(struct wlr_scene_buffer *scene_buffer,
++	const struct wlr_scene_mesh *mesh);
++
++/**
++ * Collect all changes to the scene and compute regions and damage only once,
++ * in wlr_scene_batch_end(). Batches cannot be nested and must be closed before
++ * rendering.
++ */
++void wlr_scene_batch_begin(struct wlr_scene *scene);
++void wlr_scene_batch_end(struct wlr_scene *scene);
++
+ #endif
+diff --git a/render/fx_renderer/fx_pass.c b/render/fx_renderer/fx_pass.c
+index 39b6226..fa8ed82 100644
+--- a/render/fx_renderer/fx_pass.c
++++ b/render/fx_renderer/fx_pass.c
+@@ -348,9 +348,150 @@ static bool apply_clip_region(pixman_region32_t *clip_region,
+ 	return false;
+ }
+ 
++// Rounding is only visible in the four corner squares. Draw the rest, nearly the
++// whole window, without the corner shader. The result is the same picture.
++// inner_blend: how to blend the part without corners.
++static void add_rounded_texture(struct fx_gles_render_pass *pass,
++		const struct fx_render_texture_options *fx_options,
++		enum wlr_render_blend_mode inner_blend) {
++	const struct fx_corner_fradii *c = &fx_options->corners;
++	struct fx_render_texture_options part = *fx_options;
++	struct wlr_box box;
++	wlr_render_texture_options_get_dst_box(&fx_options->base, &box);
++	if (!wlr_box_empty(fx_options->clip_box)) {
++		wlr_box_intersection(&box, &box, fx_options->clip_box);
++	}
++	const struct wlr_box *b = wlr_box_empty(fx_options->clip_box) ? &box : fx_options->clip_box;
++	const int tl = ceilf(c->top_left) + 1, tr = ceilf(c->top_right) + 1;
++	const int bl = ceilf(c->bottom_left) + 1, br = ceilf(c->bottom_right) + 1;
++
++	pixman_region32_t corners, inner, clip;
++	pixman_region32_init(&corners);
++	pixman_region32_union_rect(&corners, &corners, b->x, b->y, tl, tl);
++	pixman_region32_union_rect(&corners, &corners, b->x + b->width - tr, b->y, tr, tr);
++	pixman_region32_union_rect(&corners, &corners, b->x, b->y + b->height - bl, bl, bl);
++	pixman_region32_union_rect(&corners, &corners,
++			b->x + b->width - br, b->y + b->height - br, br, br);
++
++	pixman_region32_init_rect(&clip, box.x, box.y, box.width, box.height);
++	if (fx_options->base.clip) {
++		pixman_region32_intersect(&clip, &clip, fx_options->base.clip);
++	}
++	pixman_region32_init(&inner);
++	pixman_region32_subtract(&inner, &clip, &corners);
++	pixman_region32_intersect(&corners, &corners, &clip);
++
++	if (!pixman_region32_empty(&inner)) {
++		part.base.clip = &inner;
++		part.base.blend_mode = inner_blend;
++		part.corners = (struct fx_corner_fradii){0};
++		fx_render_pass_add_texture(pass, &part);
++		part.base.wait_timeline = NULL; // already waited for
++	}
++	if (!pixman_region32_empty(&corners)) {
++		part.base.clip = &corners;
++		part.base.blend_mode = fx_options->base.blend_mode;
++		part.corners = *c;
++		part.corners_only = true;
++		fx_render_pass_add_texture(pass, &part);
++	}
++
++	pixman_region32_fini(&inner);
++	pixman_region32_fini(&corners);
++	pixman_region32_fini(&clip);
++}
++
++static bool wait_for_buffer(struct fx_renderer *renderer,
++		const struct wlr_render_texture_options *options) {
++	if (options->wait_timeline == NULL) {
++		return true;
++	}
++
++	int sync_file_fd =
++		wlr_drm_syncobj_timeline_export_sync_file(options->wait_timeline, options->wait_point);
++	if (sync_file_fd < 0) {
++		return false;
++	}
++
++	EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, sync_file_fd);
++	close(sync_file_fd);
++	if (sync == EGL_NO_SYNC_KHR) {
++		return false;
++	}
++
++	bool ok = wlr_egl_wait_sync(renderer->egl, sync);
++	wlr_egl_destroy_sync(renderer->egl, sync);
++	return ok;
++}
++
++void fx_render_pass_add_mesh(struct fx_gles_render_pass *pass,
++		const struct fx_render_mesh_options *mesh) {
++	const struct wlr_render_texture_options *options = &mesh->base;
++	struct fx_renderer *renderer = pass->buffer->renderer;
++	struct fx_texture *texture = fx_get_texture(options->texture);
++	struct mesh_shader *shader = texture->target == GL_TEXTURE_EXTERNAL_OES
++		? &renderer->shaders.mesh_ext : texture->has_alpha
++		? &renderer->shaders.mesh_rgba : &renderer->shaders.mesh_rgbx;
++
++	struct wlr_fbox src_fbox;
++	wlr_render_texture_options_get_src_box(options, &src_fbox);
++	src_fbox.x /= options->texture->width;
++	src_fbox.y /= options->texture->height;
++	src_fbox.width /= options->texture->width;
++	src_fbox.height /= options->texture->height;
++
++	push_fx_debug(renderer);
++	if (!wait_for_buffer(renderer, options)) {
++		pop_fx_debug(renderer);
++		return;
++	}
++
++	setup_blending(WLR_RENDER_BLEND_MODE_PREMULTIPLIED);
++	glUseProgram(shader->program);
++	glActiveTexture(GL_TEXTURE0);
++	glBindTexture(texture->target, texture->tex);
++	glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++	glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++
++	set_proj_matrix(shader->proj, pass->projection_matrix, &(struct wlr_box){0, 0, 1, 1});
++	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
++	glUniform1i(shader->tex, 0);
++	glUniform1f(shader->alpha, wlr_render_texture_options_get_alpha(options));
++	glUniform2f(shader->size, mesh->width, mesh->height);
++	glUniform4f(shader->radius, mesh->corners.top_left, mesh->corners.top_right,
++		mesh->corners.bottom_left, mesh->corners.bottom_right);
++	glUniform1f(shader->border, mesh->border);
++	glUniform4fv(shader->border_color, 1, mesh->border_color);
++
++	const GLsizei stride = sizeof(mesh->vertices[0]);
++	glEnableVertexAttribArray(shader->pos);
++	glEnableVertexAttribArray(shader->shape);
++	glVertexAttribPointer(shader->pos, 2, GL_FLOAT, GL_FALSE, stride, &mesh->vertices[0].pos_x);
++	glVertexAttribPointer(shader->shape, 4, GL_FLOAT, GL_FALSE, stride, &mesh->vertices[0].x);
++
++	int rects_len;
++	const pixman_box32_t *rects = pixman_region32_rectangles(options->clip, &rects_len);
++	glEnable(GL_SCISSOR_TEST);
++	for (int i = 0; i < rects_len; i++) {
++		glScissor(rects[i].x1, rects[i].y1, rects[i].x2 - rects[i].x1, rects[i].y2 - rects[i].y1);
++		glDrawArrays(GL_TRIANGLE_STRIP, 0, mesh->vertices_len);
++	}
++	glDisable(GL_SCISSOR_TEST);
++
++	glDisableVertexAttribArray(shader->pos);
++	glDisableVertexAttribArray(shader->shape);
++	glBindTexture(texture->target, 0);
++	pop_fx_debug(renderer);
++}
++
+ void fx_render_pass_add_texture(struct fx_gles_render_pass *pass,
+ 		const struct fx_render_texture_options *fx_options) {
+ 	const struct wlr_render_texture_options *options = &fx_options->base;
++	if (!fx_options->corners_only && !fx_corner_fradii_is_empty(&fx_options->corners)
++			&& !clipped_fregion_is_valid(&fx_options->clipped_region)) {
++		add_rounded_texture(pass, fx_options, options->blend_mode);
++		return;
++	}
+ 	struct fx_renderer *renderer = pass->buffer->renderer;
+ 	struct fx_texture *texture = fx_get_texture(options->texture);
+ 
+@@ -418,27 +559,9 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass *pass,
+ 		);
+ 	push_fx_debug(renderer);
+ 
+-	if (options->wait_timeline != NULL) {
+-		int sync_file_fd =
+-			wlr_drm_syncobj_timeline_export_sync_file(options->wait_timeline, options->wait_point);
+-		if (sync_file_fd < 0) {
+-			TRACY_BOTH_ZONES_END_FAIL;
+-			return;
+-		}
+-
+-		EGLSyncKHR sync = wlr_egl_create_sync(renderer->egl, sync_file_fd);
+-		close(sync_file_fd);
+-		if (sync == EGL_NO_SYNC_KHR) {
+-			TRACY_BOTH_ZONES_END_FAIL;
+-			return;
+-		}
+-
+-		bool ok = wlr_egl_wait_sync(renderer->egl, sync);
+-		wlr_egl_destroy_sync(renderer->egl, sync);
+-		if (!ok) {
+-			TRACY_BOTH_ZONES_END_FAIL;
+-			return;
+-		}
++	if (!wait_for_buffer(renderer, options)) {
++		TRACY_BOTH_ZONES_END_FAIL;
++		return;
+ 	}
+ 
+ 	bool has_alpha = texture->has_alpha || alpha < 1.0 || use_effects;
+@@ -1164,7 +1287,15 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass *pass,
+ 	// since we're capturing from the fbo, transform will always be normal
+ 	tex_options->base.transform = WL_OUTPUT_TRANSFORM_NORMAL;
+ 	tex_options->clipped_region = fx_options->clipped_region;
+-	fx_render_pass_add_texture(pass, tex_options);
++	if (fx_options->use_optimized_blur && !has_strength && !fx_options->ignore_transparent
++			&& wlr_render_texture_options_get_alpha(&tex_options->base) == 1.0f
++			&& !fx_corner_fradii_is_empty(&tex_options->corners)
++			&& !clipped_fregion_is_valid(&tex_options->clipped_region)) {
++		// A complete picture of the background: copy instead of blending
++		add_rounded_texture(pass, tex_options, WLR_RENDER_BLEND_MODE_NONE);
++	} else {
++		fx_render_pass_add_texture(pass, tex_options);
++	}
+ 
+ 	wlr_texture_destroy(&blur_texture->wlr_texture);
+ 
+diff --git a/render/fx_renderer/fx_renderer.c b/render/fx_renderer/fx_renderer.c
+index 8d0a7b2..6cdc1e1 100644
+--- a/render/fx_renderer/fx_renderer.c
++++ b/render/fx_renderer/fx_renderer.c
+@@ -94,6 +94,9 @@ static inline void free_shaders(struct fx_renderer *renderer) {
+ 	glDeleteProgram(renderer->shaders.tex_effects_rgba.program);
+ 	glDeleteProgram(renderer->shaders.tex_effects_rgbx.program);
+ 	glDeleteProgram(renderer->shaders.tex_effects_ext.program);
++	glDeleteProgram(renderer->shaders.mesh_rgba.program);
++	glDeleteProgram(renderer->shaders.mesh_rgbx.program);
++	glDeleteProgram(renderer->shaders.mesh_ext.program);
+ 	glDeleteProgram(renderer->shaders.box_shadow.program);
+ 	glDeleteProgram(renderer->shaders.blur1.program);
+ 	glDeleteProgram(renderer->shaders.blur2.program);
+@@ -417,6 +420,14 @@ static bool link_shaders(struct fx_renderer *renderer) {
+ 		goto error;
+ 	}
+ 
++	// Bent windows
++	if (!link_mesh_program(&renderer->shaders.mesh_rgba, SHADER_SOURCE_TEXTURE_RGBA)
++			|| !link_mesh_program(&renderer->shaders.mesh_rgbx, SHADER_SOURCE_TEXTURE_RGBX)
++			|| !link_mesh_program(&renderer->shaders.mesh_ext, SHADER_SOURCE_TEXTURE_EXTERNAL)) {
++		wlr_log(WLR_ERROR, "Could not link mesh shaders");
++		goto error;
++	}
++
+ 	// box shadow shader
+ 	if (!link_box_shadow_program(&renderer->shaders.box_shadow)) {
+ 		wlr_log(WLR_ERROR, "Could not link box shadow shader");
+diff --git a/render/fx_renderer/shaders.c b/render/fx_renderer/shaders.c
+index 51cfe90..5e70534 100644
+--- a/render/fx_renderer/shaders.c
++++ b/render/fx_renderer/shaders.c
+@@ -9,6 +9,8 @@
+ // shaders
+ #include "GLES2/gl2.h"
+ #include "common_vert_src.h"
++#include "mesh_vert_src.h"
++#include "mesh_frag_src.h"
+ #include "gradient_frag_src.h"
+ #include "corner_alpha_frag_src.h"
+ #include "quad_frag_src.h"
+@@ -37,8 +39,8 @@ GLuint compile_shader(GLuint type, const GLchar *src) {
+ 	return shader;
+ }
+ 
+-GLuint link_program(const GLchar *frag_src) {
+-	GLuint vert = compile_shader(GL_VERTEX_SHADER, common_vert_src);
++static GLuint link_shaders(const GLchar *vert_src, const GLchar *frag_src) {
++	GLuint vert = compile_shader(GL_VERTEX_SHADER, vert_src);
+ 	if (!vert) {
+ 		goto error;
+ 	}
+@@ -240,6 +242,33 @@ bool link_quad_grad_round_program(struct quad_grad_round_shader *shader, int max
+ 	return true;
+ }
+ 
++GLuint link_program(const GLchar *frag_src) {
++	return link_shaders(common_vert_src, frag_src);
++}
++
++bool link_mesh_program(struct mesh_shader *shader, enum fx_tex_shader_source source) {
++	GLchar frag_src[4096];
++	snprintf(frag_src, sizeof(frag_src), mesh_frag_src, source);
++
++	GLuint prog;
++	shader->program = prog = link_shaders(mesh_vert_src, frag_src);
++	if (!shader->program) {
++		return false;
++	}
++
++	shader->pos = glGetAttribLocation(prog, "pos");
++	shader->shape = glGetAttribLocation(prog, "shape");
++	shader->proj = glGetUniformLocation(prog, "proj");
++	shader->tex_proj = glGetUniformLocation(prog, "tex_proj");
++	shader->tex = glGetUniformLocation(prog, "tex");
++	shader->alpha = glGetUniformLocation(prog, "alpha");
++	shader->size = glGetUniformLocation(prog, "size");
++	shader->radius = glGetUniformLocation(prog, "radius");
++	shader->border = glGetUniformLocation(prog, "border");
++	shader->border_color = glGetUniformLocation(prog, "border_color");
++	return true;
++}
++
+ bool link_tex_program(struct tex_shader *shader, enum fx_tex_shader_source source,
+ 		bool effects) {
+ 	GLchar frag_src_part[4096];
+diff --git a/render/fx_renderer/shaders/mesh.frag b/render/fx_renderer/shaders/mesh.frag
+new file mode 100644
+index 0000000..e8768db
+--- /dev/null
++++ b/render/fx_renderer/shaders/mesh.frag
+@@ -0,0 +1,63 @@
++#define SOURCE %d
++
++#define SOURCE_TEXTURE_RGBX 2
++#define SOURCE_TEXTURE_EXTERNAL 3
++
++#if SOURCE == SOURCE_TEXTURE_EXTERNAL
++#extension GL_OES_EGL_image_external : require
++#endif
++
++#ifdef GL_FRAGMENT_PRECISION_HIGH
++precision highp float;
++#else
++precision mediump float;
++#endif
++
++#if SOURCE == SOURCE_TEXTURE_EXTERNAL
++uniform samplerExternalOES tex;
++#else
++uniform sampler2D tex;
++#endif
++
++uniform mat3 tex_proj;
++uniform float alpha;
++uniform vec2 size; // of the flat window
++uniform vec4 radius; // top left, top right, bottom left, bottom right
++uniform float border;
++uniform vec4 border_color;
++
++varying vec4 v_shape; // x, left edge, right edge, v (0 = top, 1 = bottom)
++
++vec4 sample_at(vec2 p) {
++	vec2 uv = clamp(p, vec2(0.5), size - 0.5) / size;
++	vec4 color = texture2D(tex, (vec3(uv, 1.0) * tex_proj).xy);
++#if SOURCE == SOURCE_TEXTURE_RGBX
++	color.a = 1.0;
++#endif
++	return color;
++}
++
++void main() {
++	// This pixel's place in the flat window, and how much it is narrowed here
++	float scale = max(v_shape.z - v_shape.y, 0.001) / size.x;
++	vec2 p = vec2((v_shape.x - v_shape.y) / scale, v_shape.w * size.y);
++
++	// Distance to the rounded outline, turned into smooth edges
++	vec2 r2 = p.y < size.y * 0.5 ? radius.xy : radius.zw;
++	float r = p.x < size.x * 0.5 ? r2.x : r2.y;
++	vec2 e = abs(p - size * 0.5) - size * 0.5 + r;
++	float dist = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - r;
++	float inside = clamp(0.5 - dist * scale, 0.0, 1.0);
++	float outside = clamp(0.5 - (dist - border) * scale, 0.0, 1.0);
++
++	// One screen pixel covers several window pixels in the neck: average them,
++	// or fine text would shimmer
++	vec4 color;
++	if (scale > 0.8) {
++		color = sample_at(p);
++	} else {
++		vec2 a = vec2(0.375, 0.125) / scale, b = vec2(-0.125, 0.375) / scale;
++		color = 0.25 * (sample_at(p + a) + sample_at(p - a) + sample_at(p + b) + sample_at(p - b));
++	}
++	gl_FragColor = (color * inside + border_color * max(outside - inside, 0.0)) * alpha;
++}
+diff --git a/render/fx_renderer/shaders/mesh.vert b/render/fx_renderer/shaders/mesh.vert
+new file mode 100644
+index 0000000..13df6f8
+--- /dev/null
++++ b/render/fx_renderer/shaders/mesh.vert
+@@ -0,0 +1,10 @@
++// A window bent row by row (genie effect), see wlr_scene_buffer_set_mesh()
++uniform mat3 proj;
++attribute vec2 pos;
++attribute vec4 shape;
++varying vec4 v_shape;
++
++void main() {
++	gl_Position = vec4(vec3(pos, 1.0) * proj, 1.0);
++	v_shape = shape;
++}
+diff --git a/render/fx_renderer/shaders/meson.build b/render/fx_renderer/shaders/meson.build
+index 1bafd4f..a65204a 100644
+--- a/render/fx_renderer/shaders/meson.build
++++ b/render/fx_renderer/shaders/meson.build
+@@ -3,6 +3,8 @@ embed = find_program('./embed.sh', native: true)
+ # TODO: Validate each fragment shader just like upstream
+ shaders = [
+ 	'common.vert',
++	'mesh.vert',
++	'mesh.frag',
+ 	'gradient.frag',
+ 	'corner_alpha.frag',
+ 	'quad.frag',
+diff --git a/types/scene/wlr_scene.c b/types/scene/wlr_scene.c
+index 9a9fcc0..19c5127 100644
+--- a/types/scene/wlr_scene.c
++++ b/types/scene/wlr_scene.c
+@@ -155,6 +155,7 @@ void wlr_scene_node_destroy(struct wlr_scene_node *node) {
+ 
+ 		scene_buffer_set_buffer(scene_buffer, NULL);
+ 		scene_buffer_set_texture(scene_buffer, NULL);
++		free(scene_buffer->mesh);
+ 		pixman_region32_fini(&scene_buffer->opaque_region);
+ 		wlr_drm_syncobj_timeline_unref(scene_buffer->wait_timeline);
+ 		linked_node_destroy(&scene_buffer->blur);
+@@ -354,7 +355,7 @@ static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
+ 	} else if (node->type == WLR_SCENE_NODE_BUFFER) {
+ 		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
+ 
+-		if (!scene_buffer->buffer) {
++		if (!scene_buffer->buffer || scene_buffer->mesh) {
+ 			return;
+ 		}
+ 
+@@ -382,8 +383,25 @@ static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
+ 	} else if (node->type == WLR_SCENE_NODE_SHADOW) {
+ 		// TODO: test & handle case of blur sigma = 0 and color[3] = 1?
+ 		return;
+-	} else if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR || node->type == WLR_SCENE_NODE_BLUR) {
+-		// Always transparent
++	} else if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
++		return;
++	} else if (node->type == WLR_SCENE_NODE_BLUR) {
++		// The cached blur is a complete picture of the background, so nothing
++		// below it can be seen. Blur of live content needs what is below.
++		struct wlr_scene_blur *blur = wlr_scene_blur_from_node(node);
++		if (!blur->should_only_blur_bottom_layer || blur->alpha != 1.0f
++				|| blur->strength != 1.0f
++				|| !is_scene_blur_enabled(&scene_node_get_root(node)->blur_data)
++				|| wlr_scene_blur_get_transparency_mask_source(blur) != NULL) {
++			return;
++		}
++		pixman_region32_fini(opaque);
++		pixman_region32_init_rect(opaque, x, y, width, height);
++		if (!fx_corner_radii_is_empty(&blur->corners)) {
++			pixman_region32_t corners = create_corner_location_region(blur->corners, x, y, width, height);
++			pixman_region32_subtract(opaque, opaque, &corners);
++			pixman_region32_fini(&corners);
++		}
+ 		return;
+ 	}
+ 
+@@ -824,11 +842,46 @@ static void scene_node_cleanup_when_disabled(struct wlr_scene_node *node,
+  * when disabling the node. Note that reparenting the node could lead to the node
+  * being reparented to a disabled super tree.
+  */
++// While a batch is open, changes to the scene are only collected. The regions
++// are then computed once instead of once per property of every node.
++static struct wlr_scene *batch_scene = NULL;
++static pixman_region32_t batch_region;
++
++void wlr_scene_batch_begin(struct wlr_scene *scene) {
++	assert(batch_scene == NULL);
++	batch_scene = scene;
++	pixman_region32_init(&batch_region);
++}
++
++void wlr_scene_batch_end(struct wlr_scene *scene) {
++	assert(batch_scene == scene);
++	batch_scene = NULL;
++	if (!pixman_region32_empty(&batch_region)) {
++		scene_update_region(scene, &batch_region);
++		scene_damage_outputs(scene, &batch_region);
++	}
++	pixman_region32_fini(&batch_region);
++}
++
+ static void scene_node_update(struct wlr_scene_node *node,
+ 		pixman_region32_t *damage) {
+ 	struct wlr_scene *scene = scene_node_get_root(node);
+ 
+ 	int x, y;
++	if (scene == batch_scene) {
++		if (damage) {
++			pixman_region32_union(&batch_region, &batch_region, damage);
++			pixman_region32_fini(damage);
++		}
++		if (wlr_scene_node_coords(node, &x, &y)) {
++			scene_node_visibility(node, &batch_region);
++			scene_node_bounds(node, x, y, &batch_region);
++		} else if (damage) {
++			scene_node_cleanup_when_disabled(node, scene->restack_xwayland_surfaces, &scene->outputs);
++		}
++		return;
++	}
++
+ 	if (!wlr_scene_node_coords(node, &x, &y)) {
+ 		// We assume explicit damage on a disabled tree means the node was just
+ 		// disabled.
+@@ -1661,6 +1714,22 @@ void wlr_scene_buffer_set_corner_radii(struct wlr_scene_buffer *scene_buffer,
+ 	scene_node_update(&scene_buffer->node, NULL);
+ }
+ 
++void wlr_scene_buffer_set_mesh(struct wlr_scene_buffer *scene_buffer,
++		const struct wlr_scene_mesh *mesh) {
++	if (mesh == NULL) {
++		free(scene_buffer->mesh);
++		scene_buffer->mesh = NULL;
++	} else {
++		assert(mesh->rows_len <= WLR_SCENE_MESH_MAX_ROWS);
++		if (scene_buffer->mesh == NULL
++				&& !(scene_buffer->mesh = malloc(sizeof(*mesh)))) {
++			return;
++		}
++		*scene_buffer->mesh = *mesh;
++	}
++	scene_node_update(&scene_buffer->node, NULL);
++}
++
+ static struct wlr_texture *scene_buffer_get_texture(
+ 		struct wlr_scene_buffer *scene_buffer, struct wlr_renderer *renderer) {
+ 	if (scene_buffer->buffer == NULL || scene_buffer->texture != NULL) {
+@@ -1954,6 +2023,45 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
+ 	return (dst_lum->reference / src_lum->reference) * (src_lum->max / dst_lum->max);
+ }
+ 
++static void render_mesh(struct fx_gles_render_pass *pass, struct wlr_scene_buffer *scene_buffer,
++		const struct wlr_render_texture_options *options, int x, int y,
++		const struct render_data *data) {
++	const struct wlr_scene_mesh *mesh = scene_buffer->mesh;
++	struct fx_mesh_vertex vertices[2 * WLR_SCENE_MESH_MAX_ROWS];
++	enum wl_output_transform transform = wlr_output_transform_invert(data->transform);
++
++	for (int i = 0; i < 2 * mesh->rows_len; i++) {
++		const struct wlr_scene_mesh_row *row = &mesh->rows[i / 2];
++		float left = (x + row->left) * data->scale, right = (x + row->right) * data->scale;
++		// room for the border and the smooth edge
++		float room = mesh->border * (right - left) / mesh->width + 1;
++		struct wlr_fbox pos = {
++			.x = i % 2 ? right + room : left - room,
++			.y = (y + row->y) * data->scale,
++		};
++		vertices[i] = (struct fx_mesh_vertex){
++			.x = pos.x, .left = left, .right = right, .v = row->v,
++		};
++		wlr_fbox_transform(&pos, &pos, transform, data->trans_width, data->trans_height);
++		vertices[i].pos_x = pos.x;
++		vertices[i].pos_y = pos.y;
++	}
++
++	struct fx_render_mesh_options mesh_options = {
++		.base = *options,
++		.vertices = vertices,
++		.vertices_len = 2 * mesh->rows_len,
++		.width = mesh->width,
++		.height = mesh->height,
++		.corners = scene_buffer->corners,
++		.border = mesh->border,
++	};
++	// the mesh is in window coordinates: only the client's own transform counts
++	mesh_options.base.transform = wlr_output_transform_invert(scene_buffer->transform);
++	memcpy(mesh_options.border_color, mesh->border_color, sizeof(mesh->border_color));
++	fx_render_pass_add_mesh(pass, &mesh_options);
++}
++
+ static void scene_entry_render(struct render_list_entry *entry, const struct render_data *data) {
+ 	struct wlr_scene_node *node = entry->node;
+ 	struct fx_gles_render_pass *fx_pass = fx_get_render_pass(data->render_pass);
+@@ -2042,7 +2150,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
+ 		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
+ 		struct fx_corner_radii buffer_corners = scene_buffer->corners;
+ 
+-		if (scene_buffer->is_single_pixel_buffer) {
++		if (scene_buffer->is_single_pixel_buffer && scene_buffer->mesh == NULL) {
+ 			// TODO: Render blur/rounded corners/etc here:
+ 
+ 			// Render the buffer as a rect, this is likely to be more efficient
+@@ -2109,8 +2217,32 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
+ 			.clipped_region = {0},
+ 		};
+ 
+-		// TODO: Use the base wlr_render_pass_add_texture as a fast-path in the future
+-		fx_render_pass_add_texture(fx_pass, &tex_options);
++		if (scene_buffer->mesh != NULL) {
++			render_mesh(fx_pass, scene_buffer, &tex_options.base, x, y, data);
++			break;
++		}
++
++		// Only the see-through part (rounded corners included) needs blending and
++		// the corner shader. Copy the opaque part, nearly all of a window, as is.
++		// `opaque` holds the part of render_region that is NOT opaque.
++		pixman_region32_t solid;
++		pixman_region32_init(&solid);
++		pixman_region32_subtract(&solid, &render_region, &opaque);
++		if (scene_buffer->opacity == 1 && !fx_corner_radii_is_empty(&buffer_corners)
++				&& !pixman_region32_empty(&solid)) {
++			struct fx_render_texture_options solid_options = tex_options;
++			solid_options.base.clip = &solid;
++			solid_options.base.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
++			solid_options.corners = (struct fx_corner_fradii){0};
++			fx_render_pass_add_texture(fx_pass, &solid_options);
++
++			tex_options.base.clip = &opaque;
++			tex_options.base.wait_timeline = NULL; // already waited for
++		}
++		pixman_region32_fini(&solid);
++		if (!pixman_region32_empty(tex_options.base.clip)) {
++			fx_render_pass_add_texture(fx_pass, &tex_options);
++		}
+ 
+ 		struct wlr_scene_output_sample_event sample_event = {
+ 			.output = data->output,
+@@ -2565,7 +2697,8 @@ static bool scene_node_invisible(struct wlr_scene_node *node) {
+ 	} else if (node->type == WLR_SCENE_NODE_BUFFER) {
+ 		struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+ 
+-		return buffer->buffer == NULL && buffer->texture == NULL;
++		// drawing it would blend nothing over the whole area
++		return (buffer->buffer == NULL && buffer->texture == NULL) || buffer->opacity == 0.f;
+ 	} else if (node->type == WLR_SCENE_NODE_SHADOW) {
+ 		struct wlr_scene_shadow *shadow = wlr_scene_shadow_from_node(node);
+ 
+@@ -2760,7 +2893,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
+ 	}
+ 
+ 	struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+-	if (buffer->buffer == NULL) {
++	if (buffer->buffer == NULL || buffer->mesh != NULL) {
+ 		return SCANOUT_INELIGIBLE;
+ 	}
+ 

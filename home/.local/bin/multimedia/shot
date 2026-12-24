@@ -1,0 +1,33 @@
+#!/bin/sh
+# Screenshots with grim + slurp + satty; called through the links shot-area, shot-window, shot-full.
+#   area    drag a rectangle, then edit it in satty
+#   window  the focused window, then edit it in satty (drag a rectangle if there is none)
+#   full    whole screen, saved at once
+# Every shot ends up in ~/Pictures/Screenshots and on the clipboard. Closing satty with Esc drops it.
+mode=${0##*shot-}
+dir=$HOME/Pictures/Screenshots; now=$(date +%Y-%m-%d_%H-%M-%S)
+
+pick() {
+	c=$(sed -n 's/^accent=//p' "$HOME/.cache/theme/sh" 2>/dev/null)
+	slurp -d -b 00000066 -c "#${c:-0a84ff}ff" -w 2
+}
+
+case $mode in
+area)   geom=$(pick) || exit 0; file=$dir/selected/selected-$now.png ;;
+window) geom=$("$HOME/.local/bin/dwl-state" geometry || pick) || exit 0; file=$dir/selected/window-$now.png ;;
+full)   geom=; file=$dir/screenshot-$now.png ;;
+*)      echo "usage: shot-area | shot-window | shot-full" >&2; exit 2 ;;
+esac
+mkdir -p "${file%/*}"
+
+if [ "$mode" = full ]; then
+	grim "$file"
+else
+	raw=$(mktemp --suffix=.ppm) || exit 1
+	trap 'rm -f "$raw"' EXIT
+	grim -g "$geom" -t ppm "$raw" && satty --filename "$raw" --output-filename "$file"
+fi || { notify-send "Screenshot failed" "$mode"; exit 1; }
+
+[ -s "$file" ] || exit 0   # cancelled in the editor
+wl-copy --type image/png < "$file"
+notify-send -i "$file" "Screenshot copied" "Saved in ${dir##*/}${file#"$dir"}"

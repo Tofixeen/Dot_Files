@@ -1,0 +1,17 @@
+# Used by ~/.local/bin/shot. Ctrl+C, Ctrl+S or Enter: save + copy + close. Esc: throw away.
+# (Enter needs a second press if nothing was clicked yet: satty starts with its size box focused.)
+[general]
+early-exit = ["all"]
+initial-tool = "arrow"
+copy-command = "wl-copy"
+save-after-copy = true
+actions-on-enter = ["save-to-file"]
+actions-on-escape = ["exit"]
+disable-notifications = true
+no-window-decoration = true
+
+[font]
+family = "Inter Variable"
+
+[color-palette]
+palette = ["#f5333f", "#ff9f0a", "#ffd60a", "#30d158", "#0a84ff", "#ffffff", "#000000"]

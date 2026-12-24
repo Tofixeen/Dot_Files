@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Notaty - Web Highlighter & Obsidian Sync",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoaLcIjQn85PdTKwy55DJzoYPDoYwcXhsr7FVI5hiOrjF+HD9l6M7muO+PKVFCK7bz0JPXrW/QCKrOtxLa38bxFOJnf068jr//n+BvoGDutWfu2BS5uAslB5xSH49MvOzB3xmW38/UyrlwzrFkRE+WEB13GS36619INk8MxjcSSPjHrGBQfWTsuTnqsVo3tw+LEeymF2o1xOe5yjMRGX+xOVK2qyiDH3NY8F5v+mZBHAKMZHUBOl9jTd/fk/OM7NcmUSVoP/2eD65HQ7QteILsv5ebkF4z9TwrvnSM2e6EvFswCtIieBtobdGflVyzAQY3aPXqoDhqQfFDa+2iRHdhQIDAQAB",
+  "description": "Highlight webpages, cache highlights, and sync with Obsidian.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    },
+    "default_title": "Notaty Highlights"
+  },
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
+      "run_at": "document_end"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "notaty@highlighter.app",
+      "strict_min_version": "128.0"
+    }
+  }
+}

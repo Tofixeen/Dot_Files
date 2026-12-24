@@ -1,0 +1,37 @@
+# macOS-style notification banners: centred under the menu bar, clear dark glass, newest first
+anchor=top-center
+margin=8,0,0,0
+outer-margin=6
+font=Inter 10
+width=356
+height=140
+padding=12,14
+border-size=1
+border-radius=18
+include=~/.cache/theme/mako
+default-timeout=5000
+icons=1
+icon-location=left
+max-icon-size=38
+sort=-time
+layer=overlay
+max-visible=5
+# small app name above, bold title, body (like macOS banners)
+format=<span size="smaller" alpha="65%%">%a</span>\n<b>%s</b>\n%b
+
+[urgency=low]
+default-timeout=3000
+
+[urgency=high]
+border-color=#ff453acc
+default-timeout=0
+
+[grouped]
+format=<span size="smaller" alpha="65%%">%a  ·  %g</span>\n<b>%s</b>\n%b
+
+# Focus (Control Center): keep notifications hidden, except urgent ones
+[mode=do-not-disturb]
+invisible=1
+
+[mode=do-not-disturb urgency=high]
+invisible=0

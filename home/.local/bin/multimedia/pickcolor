@@ -1,0 +1,8 @@
+#!/bin/sh
+# Colour picker (Super+I): click a pixel, its hex code is copied. Esc cancels.
+c=$(hyprpicker -f hex 2>/dev/null | grep -o '#[0-9A-Fa-f]*' | tail -n 1)
+[ -n "$c" ] || exit 0
+printf %s "$c" | wl-copy
+i=$XDG_RUNTIME_DIR/pickcolor.png
+magick -size 64x64 "xc:$c" "$i" 2>/dev/null
+notify-send -i "$i" "$c" "Colour copied"

@@ -1,0 +1,8 @@
+[Unit]
+Description=Powertop auto-tune
+After=tlp.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/powertop --auto-tune
+[Install]
+WantedBy=multi-user.target

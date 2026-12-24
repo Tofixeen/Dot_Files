@@ -1,0 +1,8 @@
+[Unit]
+Description=RAPL power cap by power source
+After=tlp.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rapl-cap
+[Install]
+WantedBy=graphical.target

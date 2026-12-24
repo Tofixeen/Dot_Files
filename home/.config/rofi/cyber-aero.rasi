@@ -1,0 +1,165 @@
+* {
+    cyber-bg:            rgba(34, 34, 34, 0.85);
+    cyber-bg-alt:        rgba(45, 45, 45, 0.65);
+    cyber-border:        rgba(255, 170, 0, 0.70);
+    cyber-border-soft:   rgba(255, 255, 255, 0.12);
+    cyber-orange:        #ffaa00;
+    cyber-orange-bright: #ffc048;
+    cyber-orange-deep:   #fe8019;
+    cyber-cyan:          #00f0ff;
+    cyber-pink:          #ff3366;
+    cyber-fg:            #fefefe;
+    cyber-fg-muted:      #dcdde1;
+    cyber-fg-dark:       #111111;
+
+    jelly-orange-aero:   linear-gradient(to bottom, #ffc048, #ffaa00, #fe8019, #d35400);
+    jelly-pink-aero:     linear-gradient(to bottom, #ff6b81, #ff3366, #c2185b, #880e4f);
+    search-glass-bg:     linear-gradient(to bottom, rgba(45, 45, 45, 0.85), rgba(34, 34, 34, 0.95));
+
+    background-color:    transparent;
+    text-color:          var(cyber-fg);
+    font:                "JetBrainsMono Nerd Font 11";
+}
+
+window {
+    transparency:        "real";
+    background-color:    var(cyber-bg);
+    border:              2px solid;
+    border-color:        var(cyber-border);
+    border-radius:       22px;
+    width:               700px;
+    padding:             22px;
+}
+
+mainbox {
+    spacing:             16px;
+    children:            [ "inputbar", "message", "listview", "mode-switcher" ];
+}
+
+inputbar {
+    spacing:             12px;
+    padding:             6px 8px;
+    border-radius:       14px;
+    background-image:    var(search-glass-bg);
+    background-color:    #222222;
+    border:              1px solid;
+    border-color:        rgba(255, 170, 0, 0.50);
+    children:            [ "prompt", "entry" ];
+}
+
+prompt {
+    background-image:    var(jelly-orange-aero);
+    background-color:    #ffaa00;
+    text-color:          var(cyber-fg-dark);
+    font:                "JetBrainsMono Nerd Font Bold 11";
+    border-radius:       10px;
+    padding:             8px 16px;
+    border:              1px solid;
+    border-color:        rgba(255, 255, 255, 0.85);
+}
+
+entry {
+    background-color:    transparent;
+    text-color:          var(cyber-fg);
+    placeholder:         "Search applications, commands, or query...";
+    placeholder-color:   rgba(220, 221, 225, 0.45);
+    padding:             8px 6px;
+    vertical-align:      0.5;
+}
+
+message {
+    padding:             10px;
+    border-radius:       12px;
+    background-color:    rgba(255, 170, 0, 0.15);
+    border:              1px solid;
+    border-color:        rgba(255, 170, 0, 0.4);
+}
+
+textbox {
+    text-color:          var(cyber-fg);
+}
+
+listview {
+    lines:               7;
+    columns:             1;
+    spacing:             8px;
+    cycle:               true;
+    dynamic:             true;
+    scrollbar:           false;
+    layout:              vertical;
+}
+
+element {
+    spacing:             16px;
+    padding:             10px 14px;
+    border-radius:       14px;
+    background-color:    var(cyber-bg-alt);
+    text-color:          var(cyber-fg-muted);
+    border:              1px solid;
+    border-color:        var(cyber-border-soft);
+}
+
+element-icon {
+    size:                38px;
+    background-color:    transparent;
+    text-color:          inherit;
+    vertical-align:      0.5;
+}
+
+element-text {
+    background-color:    transparent;
+    text-color:          inherit;
+    vertical-align:      0.5;
+}
+
+element selected, element selected.normal {
+    background-image:    var(jelly-orange-aero);
+    background-color:    #ffaa00;
+    text-color:          var(cyber-fg-dark);
+    border:              1px solid;
+    border-color:        rgba(255, 255, 255, 0.95);
+}
+
+element-text selected, element-text selected.normal {
+    text-color:          var(cyber-fg-dark);
+    font:                "JetBrainsMono Nerd Font Bold 11";
+}
+
+element-icon selected, element-icon selected.normal {
+    background-color:    transparent;
+}
+
+element selected.urgent {
+    background-image:    var(jelly-pink-aero);
+    background-color:    #ff007f;
+    text-color:          #ffffff;
+    border:              1px solid;
+    border-color:        rgba(255, 255, 255, 0.95);
+}
+
+element-text selected.urgent {
+    text-color:          #ffffff;
+    font:                "JetBrainsMono Nerd Font Bold 11";
+}
+
+mode-switcher {
+    spacing:             10px;
+    padding:             4px 0 0 0;
+}
+
+button {
+    padding:             8px 16px;
+    border-radius:       10px;
+    background-color:    rgba(255, 255, 255, 0.06);
+    border:              1px solid;
+    border-color:        rgba(255, 255, 255, 0.12);
+    text-color:          var(cyber-fg-muted);
+}
+
+button selected {
+    background-image:    var(jelly-orange-aero);
+    background-color:    #ffaa00;
+    border-color:        rgba(255, 255, 255, 0.90);
+    text-color:          var(cyber-fg-dark);
+    font:                "JetBrainsMono Nerd Font Bold 11";
+}

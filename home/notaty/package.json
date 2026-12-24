@@ -1,0 +1,14 @@
+{
+  "name": "notaty",
+  "version": "1.0.0",
+  "description": "**Notaty** is a Firefox extension that allows you to instantly highlight text on any webpage like a PDF reader, choose between 8 distinct colors, cache highlights locally, and send them directly to your Obsidian vault.",
+  "main": "background.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "devDependencies": {
+    "web-ext": "^10.8.0"
+  }
+}

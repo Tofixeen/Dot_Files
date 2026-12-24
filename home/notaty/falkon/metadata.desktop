@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Notaty
+Comment=Highlight webpages and sync with Obsidian
+
+Icon=icon.png
+Type=Service
+X-Falkon-Type=Extension/Python
+
+X-Falkon-Author=Notaty
+X-Falkon-Version=1.0.0
+X-Falkon-Settings=false

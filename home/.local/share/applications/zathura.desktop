@@ -1,0 +1,7 @@
+[Desktop Entry]
+Exec=env DESKTOPINTEGRATION=0 APPIMAGELAUNCHER_DISABLE=1 sioyek %f
+MimeType=application/pdf;
+Name=Sioyek
+Icon=sioyek-icon-linux
+NoDisplay=true
+Type=Application

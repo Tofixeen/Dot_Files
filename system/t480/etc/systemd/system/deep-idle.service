@@ -1,0 +1,9 @@
+[Unit]
+Description=Allow deep processor sleep states (ignore the SATA latency request)
+# also runs after waking up, because sleep can reset the setting
+After=sys-kernel-debug.mount suspend.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/deep-idle
+[Install]
+WantedBy=graphical.target suspend.target

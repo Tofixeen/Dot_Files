@@ -1,0 +1,11 @@
+@enusplusdedebilingualdictionary	enUS plus deDE bilingual dictionary
+@unitedstatesenglishdictionary	English United States Dictionary
+ar@dictionaries.addons.mozilla.org	Arabic spell-checking dictionary
+en-US-mozilla@dictionaries.addons.mozilla.org	English (US) Dictionary
+notaty@highlighter.app	Notaty - Web Highlighter & Obsidian Sync
+simple-translate@sienori	Simple Translate
+uBlock0@raymondhill.net	uBlock Origin
+{2e5ff8c8-32fe-46d0-9fc8-6b8986621f3c}	Search by Image
+{62e31096-34e6-4503-8806-3d7a6004a1f4}	Adless Spotify
+{9dc0eb65-7207-48c4-9126-809616b2e65a}	Oxford English Spellchecker
+{b5637f11-524e-43e8-9d46-d26db6ceb58c}	citroen ds3

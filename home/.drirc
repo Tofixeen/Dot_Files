@@ -1,0 +1,8 @@
+<driconf>
+  <device screen="0" driver="iris">
+    <application name="Default">
+      <option name="intel_force_compute_surface_prefetch" value="true" />
+      <option name="intel_force_sampler_prefetch" value="true" />
+    </application>
+  </device>
+</driconf>

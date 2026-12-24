@@ -1,0 +1,3 @@
+# Force ASPM L1 on T480 root ports #1 and #9
+ACTION=="add|change", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x9d10", RUN+="/usr/bin/setpci -s 00:1c.0 CAP_EXP+0x10.w=0c03"
+ACTION=="add|change", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x9d18", RUN+="/usr/bin/setpci -s 00:1d.0 CAP_EXP+0x10.w=0c02"

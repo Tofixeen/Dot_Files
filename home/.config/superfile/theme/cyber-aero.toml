@@ -1,0 +1,69 @@
+##############################################
+#                                            #
+#              Cyber Aero Theme              #
+#                                            #
+##############################################
+
+# Frutiger Aero Gloss + macOS Glass + Cyberpunk Accents with #222222 Base
+# Palette: Golden Orange (#ffaa00), Cyber Red (#ff3366), Mint Green (#00f59b), Electric Cyan (#00f0ff)
+
+code_syntax_highlight = "monokai"
+
+###############################################################################
+#                                 Base Colors                                 #
+###############################################################################
+
+#-- Full Screen
+full_screen_fg = "#fff5ea"
+full_screen_bg = "#222222"
+
+#-- Gradient
+# Note: This currently only supports two colors.
+gradient_color = ["#ffaa00", "#00f0ff"]
+
+#-- File Panel
+file_panel_fg = "#fff5ea"
+file_panel_bg = "#222222"
+file_panel_border = "#3d424b"
+file_panel_border_active = "#ffaa00"
+file_panel_top_directory_icon = "#00f59b"
+file_panel_top_path = "#ffaa00"
+file_panel_item_selected_fg = "#ffc048"
+file_panel_item_selected_bg = "#3a3224"
+
+#-- Footer
+footer_fg = "#a0aab8"
+footer_bg = "#222222"
+footer_border = "#3d424b"
+footer_border_active = "#ffaa00"
+
+#-- Sidebar
+sidebar_fg = "#ffaa00"
+sidebar_bg = "#222222"
+sidebar_title = "#ffaa00"
+sidebar_border = "#3d424b"
+sidebar_border_active = "#ffaa00"
+sidebar_item_selected_fg = "#ffffff"
+sidebar_item_selected_bg = "#453822"
+sidebar_divider = "#3a3a3a"
+
+#-- Modals
+modal_fg = "#fff5ea"
+modal_bg = "#222222"
+modal_border_active = "#ffaa00"
+modal_cancel_fg = "#ffffff"
+modal_cancel_bg = "#ff3366"
+modal_confirm_fg = "#222222"
+modal_confirm_bg = "#00f59b"
+
+#-- Help Menu
+help_menu_hotkey = "#00f0ff"
+help_menu_title = "#ffaa00"
+
+#-- Special
+cursor = "#ffc048"
+correct = "#00f59b"
+error = "#ff3366"
+hint = "#00f0ff"
+cancel = "#ff3366"
+directory_icon_color = "#ffaa00"

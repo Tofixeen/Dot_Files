@@ -1,0 +1,452 @@
+#!/usr/bin/env bash
+# mpv-stream-menu — interactive launcher for mpv/yt-dlp
+set -u
+
+URL=${1:-}
+if [[ -z $URL ]]; then
+    printf 'Usage: %s <url>\n' "$0" >&2
+    exit 64
+fi
+
+notify() {
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send 'mpv-launcher' "$1" >/dev/null 2>&1 || true
+    fi
+}
+
+require_cmd() {
+    local cmd=$1
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        notify "Missing dependency: $cmd"
+        printf 'Error: required command not found: %s\n' "$cmd" >&2
+        exit 127
+    fi
+}
+
+for cmd in dmenu flock mpv yt-dlp; do
+    require_cmd "$cmd"
+done
+
+DOWNLOAD_BASE=${MPV_DOWNLOAD_DIR:-$HOME/Videos/mpv-downloads}
+BACK='<- Back'
+FAST_CACHE_SECS=4
+FAST_DEMUXER_MAX_BYTES=24MiB
+SLOW_CACHE_SECS=6
+SLOW_DEMUXER_MAX_BYTES=16MiB
+
+if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR && -w $XDG_RUNTIME_DIR ]]; then
+    LOCKFILE=$XDG_RUNTIME_DIR/mpv-stream-menu-${UID}.lock
+else
+    LOCKFILE=/tmp/mpv-stream-menu-${UID}.lock
+fi
+
+# Keep the lock alive for the whole launcher process. Do not kill unrelated
+# dmenu or child processes when another invocation is already running.
+exec 200>"$LOCKFILE"
+if ! flock -n 200; then
+    notify 'Another mpv menu is already running.'
+    exit 1
+fi
+
+cleanup() {
+    flock -u 200 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+menu() {
+    local prompt=$1
+    shift
+    printf '%s\n' "$@" | dmenu -i -p "$prompt"
+}
+
+sanitize_name() {
+    local value=$1
+
+    value=$(printf '%s' "$value" \
+        | LC_ALL=C sed \
+            -e 's/[\/\\:*?"<>|]/_/g' \
+            -e 's/[[:cntrl:]]/_/g' \
+            -e 's/[[:space:]]\{1,\}/ /g' \
+            -e 's/^ *//' \
+            -e 's/ *$//')
+
+    value=${value:0:180}
+    [[ -n $value && $value != '.' && $value != '..' ]] || value='video'
+    printf '%s' "$value"
+}
+
+get_title() {
+    local title
+    title=$(yt-dlp --no-warnings --print '%(title)s' "$URL" 2>/dev/null | head -n 1) || true
+    [[ -n $title ]] || title="video_$(date +%Y%m%d_%H%M%S)"
+    sanitize_name "$title"
+}
+
+validate_resolution() {
+    local height=$1
+
+    case $height in
+        auto) return 0 ;;
+        ''|*[!0-9]*) return 1 ;;
+    esac
+
+    (( height >= 1 ))
+}
+
+build_format() {
+    local height=$1
+
+    if [[ $height == auto ]]; then
+        height=1080
+    fi
+
+    if ! validate_resolution "$height"; then
+        printf 'Error: invalid resolution: %s\n' "$height" >&2
+        return 1
+    fi
+
+    # Keep quality selection deterministic: requested height cap, avoid AV1
+    # when alternatives exist, then fall back to a muxed/best format.
+    printf 'bv*[height<=%s][vcodec!*=av01]+ba/b[height<=%s][vcodec!*=av01]/best[height<=%s]/best' \
+        "$height" "$height" "$height"
+}
+
+build_compressed_format() {
+    local capres=$1
+    local tier=$2
+    local video_cap audio_cap relaxed_cap min_height
+
+    if ! [[ $capres =~ ^[0-9]+$ ]] || (( capres < 1 )); then
+        return 1
+    fi
+
+    case $tier in
+        standard)
+            video_cap=$((capres * 5))
+            ;;
+        aggressive)
+            video_cap=$((capres * 3))
+            ;;
+        extreme)
+            video_cap=$((capres * 2))
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+
+    audio_cap=64
+    relaxed_cap=$((video_cap * 2))
+    min_height=$((capres - 60))
+    (( min_height > 1 )) || min_height=1
+
+    printf 'bv*[height<=%s][height>=%s][vcodec!*=av01][tbr<=%s]+ba[abr<=%s]' \
+        "$capres" "$min_height" "$video_cap" "$audio_cap"
+    printf '/bv*[height<=%s][vcodec!*=av01][tbr<=%s]+ba[abr<=%s]' \
+        "$capres" "$relaxed_cap" "$audio_cap"
+    printf '/bv*[height<=%s][vcodec!*=av01]+ba/best[height<=%s]/best' \
+        "$capres" "$capres"
+}
+
+play_stream() {
+    local fmt=$1
+    shift
+
+    # Important for startup latency:
+    # --cache-pause=no and --cache-pause-initial=no mean mpv does not sit
+    # waiting for a cache target before showing the first decoded frame.
+    # A small cache still protects against brief network stalls after startup.
+    exec mpv \
+        --ytdl-format="$fmt" \
+        --ytdl-raw-options='concurrent-fragments=4' \
+        --hwdec=auto \
+        --cache=yes \
+        --cache-secs="$FAST_CACHE_SECS" \
+        --cache-pause=no \
+        --cache-pause-initial=no \
+        --demuxer-max-bytes="$FAST_DEMUXER_MAX_BYTES" \
+        --no-resume-playback \
+        "$@" \
+        "$URL"
+}
+
+mode=''
+slow_action=''
+lang=''
+res=''
+tier=''
+step=1
+
+while :; do
+    case $step in
+        1)
+            mode=$(menu 'Mode:' \
+                'Fast (stream, no resume)' \
+                'Slow (data-saving)')
+
+            [[ -n $mode ]] || exit 0
+
+            if [[ $mode == 'Fast (stream, no resume)' ]]; then
+                slow_action=''
+                step=3
+            else
+                step=2
+            fi
+            ;;
+
+        2)
+            slow_action=$(menu 'Slow mode:' \
+                'Download to disk' \
+                'Download to disk (compressed re-encode)' \
+                'Compressed stream (low data/CPU)' \
+                "$BACK")
+
+            case $slow_action in
+                ''|"$BACK")
+                    step=1
+                    ;;
+                *)
+                    step=3
+                    ;;
+            esac
+            ;;
+
+        3)
+            lang=$(menu 'Captions?' \
+                'No subtitles' \
+                'English' \
+                'Arabic' \
+                'Both (en+ar)' \
+                "$BACK")
+
+            case $lang in
+                ''|"$BACK")
+                    if [[ $mode == 'Fast (stream, no resume)' ]]; then
+                        step=1
+                    else
+                        step=2
+                    fi
+                    ;;
+                *)
+                    step=4
+                    ;;
+            esac
+            ;;
+
+        4)
+            res=$(menu 'Resolution:' \
+                '1080' \
+                '720' \
+                '480' \
+                '360' \
+                '240' \
+                '144' \
+                'auto' \
+                "$BACK")
+
+            case $res in
+                ''|"$BACK")
+                    step=3
+                    ;;
+                *)
+                    if [[ $slow_action == 'Compressed stream (low data/CPU)' ]]; then
+                        step=5
+                    else
+                        break
+                    fi
+                    ;;
+            esac
+            ;;
+
+        5)
+            tier=$(menu 'Compression level:' \
+                'Standard (~70% quality)' \
+                'Aggressive (~45% quality)' \
+                'Extreme (~25% quality)' \
+                "$BACK")
+
+            case $tier in
+                ''|"$BACK")
+                    step=4
+                    ;;
+                *)
+                    break
+                    ;;
+            esac
+            ;;
+    esac
+done
+
+case $lang in
+    'English')
+        sub_args=(--sub-auto=exact --slang=en,en-US,en-orig,en-GB)
+        dl_langs='en'
+        ;;
+    'Arabic')
+        sub_args=(--sub-auto=exact --slang=ar,ar-EG,ar-SA)
+        dl_langs='ar'
+        ;;
+    'Both (en+ar)')
+        sub_args=(--sub-auto=exact --slang=en,ar,en-US,ar-EG)
+        dl_langs='en,ar'
+        ;;
+    *)
+        sub_args=()
+        dl_langs=''
+        ;;
+esac
+
+case $res in
+    auto) capres=1080 ;;
+    *) capres=$res ;;
+esac
+
+fmt=$(build_format "$res") || {
+    notify "Invalid resolution: $res"
+    exit 1
+}
+
+notify "Mode: $mode${slow_action:+ | $slow_action} | Subs: $lang | Res: $res — starting..."
+
+case $mode in
+    'Fast (stream, no resume)')
+        play_stream "$fmt" "${sub_args[@]}"
+        ;;
+
+    'Slow (data-saving)')
+        case $slow_action in
+            'Compressed stream (low data/CPU)')
+                case $tier in
+                    'Standard (~70% quality)') compression_tier=standard ;;
+                    'Aggressive (~45% quality)') compression_tier=aggressive ;;
+                    'Extreme (~25% quality)') compression_tier=extreme ;;
+                    *)
+                        notify 'Invalid compression level.'
+                        exit 1
+                        ;;
+                esac
+
+                compressed_fmt=$(build_compressed_format "$capres" "$compression_tier") || {
+                    notify 'Failed to build compressed format.'
+                    exit 1
+                }
+
+                exec mpv \
+                    --ytdl-format="$compressed_fmt" \
+                    --ytdl-raw-options='concurrent-fragments=2' \
+                    --hwdec=auto \
+                    --cache=yes \
+                    --cache-secs="$SLOW_CACHE_SECS" \
+                    --cache-pause=no \
+                    --cache-pause-initial=no \
+                    --demuxer-max-bytes="$SLOW_DEMUXER_MAX_BYTES" \
+                    --no-resume-playback \
+                    "${sub_args[@]}" \
+                    "$URL"
+                ;;
+
+            'Download to disk (compressed re-encode)')
+                require_cmd ffmpeg
+
+                safe_title=$(get_title)
+                outdir="$DOWNLOAD_BASE/$safe_title"
+                mkdir -p -- "$outdir"
+
+                source_dir="$outdir/.source_$(date +%Y%m%d_%H%M%S)_$$"
+                mkdir -p -- "$source_dir"
+
+                notify 'Downloading source, then re-encoding (this takes longer)...'
+
+                if ! yt-dlp --no-warnings --quiet --no-progress \
+                    -f "$fmt" \
+                    -o "$source_dir/source.%(ext)s" \
+                    "$URL"; then
+                    notify "Source download failed: $outdir"
+                    rm -rf -- "$source_dir"
+                    exit 1
+                fi
+
+                src=''
+                shopt -s nullglob
+                for candidate in "$source_dir"/source.*; do
+                    [[ -f $candidate ]] || continue
+                    case $candidate in
+                        *.mp4|*.mkv|*.webm|*.mov|*.m4v|*.avi|*.flv|*.f4v|*.ts|*.m2ts|*.mpg|*.mpeg|*.3gp|*.ogv|*.wmv)
+                            src=$candidate
+                            break
+                            ;;
+                    esac
+                done
+                shopt -u nullglob
+
+                if [[ -z $src || ! -f $src ]]; then
+                    notify 'Download failed — no media source file found.'
+                    rm -rf -- "$source_dir"
+                    exit 1
+                fi
+
+                compressed="$outdir/${safe_title}_compressed.mp4"
+                if [[ -e $compressed ]]; then
+                    compressed="$outdir/${safe_title}_compressed_$(date +%Y%m%d_%H%M%S).mp4"
+                fi
+
+                if ffmpeg -hide_banner -loglevel warning -i "$src" \
+                    -map 0:v:0 -map 0:a? \
+                    -c:v libx264 -crf 28 -preset fast \
+                    -c:a aac -b:a 64k \
+                    "$compressed"; then
+                    rm -rf -- "$source_dir"
+
+                    if [[ -n $dl_langs ]]; then
+                        subtitle_args=(
+                            yt-dlp --no-warnings --quiet --no-progress --skip-download
+                            --sub-langs "$dl_langs" --write-subs --write-auto-subs
+                            -o "$outdir/${safe_title}.%(ext)s"
+                            "$URL"
+                        )
+                        if ! "${subtitle_args[@]}"; then
+                            notify "Video complete; subtitle download failed: $outdir"
+                            exit 1
+                        fi
+                    fi
+
+                    notify "Compressed download complete: $compressed"
+                else
+                    notify "Re-encoding failed; source kept at $src"
+                    exit 1
+                fi
+                ;;
+
+            'Download to disk')
+                safe_title=$(get_title)
+                outdir="$DOWNLOAD_BASE/$safe_title"
+                mkdir -p -- "$outdir"
+
+                notify "Downloading to $outdir ..."
+
+                download_args=(yt-dlp --no-warnings -f "$fmt" --no-overwrites -o "$outdir/${safe_title}.%(ext)s")
+                if [[ -n $dl_langs ]]; then
+                    download_args+=(--sub-langs "$dl_langs" --write-subs --write-auto-subs)
+                fi
+                download_args+=("$URL")
+
+                if "${download_args[@]}"; then
+                    notify "Download complete: $outdir"
+                else
+                    notify "Download failed: $outdir"
+                    exit 1
+                fi
+                ;;
+
+            *)
+                notify 'Unknown slow-mode action.'
+                exit 1
+                ;;
+        esac
+        ;;
+
+    *)
+        notify 'Unknown playback mode.'
+        exit 1
+        ;;
+esac

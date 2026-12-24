@@ -1,0 +1,22 @@
+/* Spotlight-like: one flat panel, no gradients */
+@import "~/.cache/theme/rofi.rasi"
+* {
+    fg: #f2f2f7; dim: #a1a1a6;
+    background-color: transparent; text-color: @fg; font: "Inter 11";
+}
+window { width: 620px; border: 1px; border-color: @line; border-radius: 14px; background-color: @bg; }
+mainbox { padding: 10px; spacing: 8px; children: [ inputbar, message, listview, mode-switcher ]; }
+inputbar { padding: 8px 10px; spacing: 10px; children: [ prompt, entry ]; }
+prompt { text-color: @dim; }
+entry { placeholder: "Search"; placeholder-color: @dim; cursor: text; }
+message { padding: 4px 10px; }
+textbox { text-color: @dim; }
+listview { lines: 8; columns: 1; spacing: 2px; scrollbar: false; dynamic: true; border: 1px 0 0; border-color: @line; padding: 8px 0 0; }
+element { padding: 7px 10px; spacing: 12px; border-radius: 8px; }
+element selected { background-color: @accent; text-color: @onaccent; }
+element-icon { size: 22px; vertical-align: 0.5; }
+element-text { text-color: inherit; vertical-align: 0.5; }
+element selected urgent { background-color: #ff453a; }
+mode-switcher { spacing: 4px; }
+button { padding: 5px; border-radius: 6px; text-color: @dim; }
+button selected { background-color: #ffffff1f; text-color: @fg; }

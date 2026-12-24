@@ -1,0 +1,6 @@
+#!/bin/sh
+# intel_gpu_top that ends with its terminal. Alone it survives a closed window
+# and spins on a full CPU core as root.
+exec doas sh -c 'intel_gpu_top <&1 & c=$!
+while kill -0 $c 2>/dev/null && stty size <&1 >/dev/null 2>&1; do sleep .5; done
+kill $c 2>/dev/null'

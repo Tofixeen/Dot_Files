@@ -1,0 +1,15 @@
+#!/bin/sh
+# Spotlight. The bar draws it (macbar/Spotlight.qml); without the bar, rofi takes over.
+# launcher [apps|files|actions|clip|emoji]      a second press closes it
+#   Up/Down, Tab, Ctrl+J/K  move     Ctrl+1..4, Ctrl+Tab  section     Ctrl+Return  show file in folder
+qs -c macbar ipc call bar spotlight "${1:-all}" >/dev/null 2>&1 && exit
+pkill -x rofi && exit
+M="$HOME/.local/bin"
+case $1 in run) s=run ;; files) s=filebrowser ;; ssh) s=ssh ;; calc) s=calc ;; *) s=drun ;; esac
+exec rofi -show "$s" -modes "drun,run,filebrowser,ssh,calc:$M/launcher-calc" \
+	-theme spotlight -display-ssh SSH -display-calc "Calc / Web" -sidebar-mode \
+	-drun-use-desktop-cache -drun-match-fields name,generic,exec,keywords \
+	-drun-display-format '{name}[ <span size="small" alpha="55%">{generic}</span>]' \
+	-kb-remove-to-eol '' -kb-accept-entry 'Return,KP_Enter,Control+m' \
+	-kb-row-down 'Down,Control+n,Control+j' -kb-row-up 'Up,Control+p,Control+k' \
+	-kb-mode-complete '' -kb-element-next Tab -kb-element-prev ISO_Left_Tab

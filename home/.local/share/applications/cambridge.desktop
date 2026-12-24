@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Cambridge Advanced Learner's Dictionary
+Comment=Dictionary
+Path=/home/tofix/.wine/drive_c/Program Files (x86)/Cambridge advanceed learner's Dictionary-3rd
+Exec=env -u DISPLAY wine cald3.exe
+Icon=A648_cald3.0
+Terminal=false
+Type=Application
+Categories=Education;Dictionary;
+StartupNotify=true
+StartupWMClass=cald3.exe

@@ -1,0 +1,3 @@
+{"manifest_version":3,"name":"YouTube frame rate follows the screen","version":"1.0","description":"While the desktop shows 30 pictures a second (Low Power), YouTube sends 30 fps video instead of 60.",
+"browser_specific_settings":{"gecko":{"id":"yt-fps@local","strict_min_version":"128.0"}},
+"content_scripts":[{"matches":["https://www.youtube.com/*","https://m.youtube.com/*","https://music.youtube.com/*"],"js":["fps.js"],"run_at":"document_start","world":"MAIN"}]}

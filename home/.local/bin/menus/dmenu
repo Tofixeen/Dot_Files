@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Universal dmenu -> rofi drop-in wrapper (CyberAero Glass)
+# Converts legacy dmenu calls seamlessly to native Rofi Wayland with aero themes.
+# ==============================================================================
+
+rofi_args=(-dmenu)
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -p)
+            rofi_args+=(-p "$2")
+            shift 2
+            ;;
+        -i)
+            rofi_args+=(-i)
+            shift
+            ;;
+        -l)
+            rofi_args+=(-l "$2")
+            shift 2
+            ;;
+        -P)
+            rofi_args+=(-password)
+            shift
+            ;;
+        -mesg)
+            rofi_args+=(-mesg "$2")
+            shift 2
+            ;;
+        -selected-row)
+            rofi_args+=(-selected-row "$2")
+            shift 2
+            ;;
+        -format)
+            rofi_args+=(-format "$2")
+            shift 2
+            ;;
+        -fn|-nb|-nf|-sb|-sf|-m|-w)
+            shift 2
+            ;;
+        -b)
+            shift
+            ;;
+        *)
+            rofi_args+=("$1")
+            shift
+            ;;
+    esac
+done
+
+exec /usr/bin/rofi "${rofi_args[@]}"

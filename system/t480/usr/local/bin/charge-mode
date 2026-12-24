@@ -1,0 +1,29 @@
+#!/bin/bash
+if [ "$EUID" -ne 0 ]; then
+  echo "Please run with sudo: sudo charge-mode [full|desk|status]"
+  exit 1
+fi
+
+MODE="${1:-status}"
+
+case "$MODE" in
+  full)
+    echo "Configuring dual batteries for 100% full charge (All-Day Outing mode)..."
+    tlp setcharge 60 100 BAT0
+    tlp setcharge 60 100 BAT1
+    echo "Done! Both batteries will now charge to 100%."
+    ;;
+  desk)
+    echo "Configuring dual batteries for 80% charge threshold (Desk / Longevity mode)..."
+    tlp setcharge 60 80 BAT0
+    tlp setcharge 60 80 BAT1
+    echo "Done! Both batteries capped at 80% to protect battery lifespan."
+    ;;
+  status)
+    echo "=== Current Charge Thresholds ==="
+    tlp-stat -b | grep -E 'BAT|charge_control|threshold' || true
+    ;;
+  *)
+    echo "Usage: sudo charge-mode [full|desk|status]"
+    ;;
+esac

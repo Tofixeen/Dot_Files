@@ -1,0 +1,74 @@
+#!/usr/bin/env zsh
+# Optimized aliasrc – fast, safe, and consistent
+
+######################################
+# Directory Navigation
+######################################
+alias cd..='cd ..'
+alias ..='cd ..'
+alias ...='cd ../../'
+alias ....='cd ../../../'
+alias .....='cd ../../../../'
+
+######################################
+# File Listing (lsd)
+######################################
+alias ls='lsd --color=auto -l'
+alias l='lsd --color=auto -lA'
+alias ll='lsd --color=auto -la'
+alias tree='tree -C'
+
+######################################
+# Search
+######################################
+alias f='find . -name'
+alias ff='find / -xdev -name 2>/dev/null'
+alias grep='grep --color=auto'
+alias egrep='egrep --color=auto'
+alias fgrep='fgrep --color=auto'
+alias rg='rg --color=always'
+alias fd='fd --color=always'
+
+######################################
+# Colorized Coreutils / System
+######################################
+alias ip='ip -c'
+alias pacman='pacman --color auto'
+alias pactree='pactree --color'
+alias vdir='vdir --color=auto'
+alias watch='watch --color'
+alias diff='diff --color=auto'
+alias dmesg='dmesg --color=auto'
+alias tree='tree -C'
+alias git='git -c color.ui=always'
+alias less='less -R'
+
+######################################
+# Command Enhancements
+######################################
+alias mkdir='mkdir -pv'
+alias ping='ping -c 4'
+alias tail='tail -F'
+
+######################################
+# Pacman Shortcuts (Arch)
+######################################
+alias p='doas pacman'
+alias i='p -S --needed'
+alias ni='p -S --needed'
+alias y='p -Syy'
+alias u='p -Syy && p -Suu'
+alias r='p -Rns'
+alias rc='p -Rnsc'
+
+
+######################################
+# Wget / Web
+######################################
+alias web='wget --mirror --convert-links --adjust-extension --page-requisites --no-parent'
+
+# Hex dump
+alias cambridge="wine \"\$HOME/.wine/drive_c/Program Files (x86)/Cambridge advanceed learner's Dictionary-3rd/cald3.exe\""
+alias pgadmin4='gtk-launch pgadmin4'
+alias onlyoffice-desktopeditors='onlyoffice-desktopeditors "$(realpath "$1")"'
+

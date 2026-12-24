@@ -1,0 +1,26 @@
+/* ==========================================================================
+   MINIMALIST DARK CONTENT THEME (#1c1c1e)
+   Prevents bright white flashes on page loads, new tabs, and blank windows
+   ========================================================================== */
+
+@-moz-document url("about:blank"), url("about:newtab"), url("about:home") {
+    html, body, #root, .activity-stream {
+        background-color: #1c1c1e !important;
+        color: #f2f2f7 !important;
+    }
+}
+
+/* no animations on Floorp's own pages. Never on websites: it freezes spinners and
+ * makes fades snap */
+@-moz-document url-prefix("about:"), url-prefix("chrome:") {
+    *, *::before, *::after {
+        animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+        transition-duration: .001s !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+    }
+}
+
+/* youtube-glow: hide the animated "Ambient mode" glow around YouTube videos.
+ * It made Floorp redraw the page all the time: total GPU 25% with it, 16% without (undo-youtube-glow) */
+@-moz-document domain("youtube.com") {
+    #cinematics, #cinematics-container { display: none !important; }
+}

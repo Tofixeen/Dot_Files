@@ -1,0 +1,2 @@
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains", RUN+="/usr/bin/systemctl start rapl-cap.service"
+SUBSYSTEM=="power_supply", ATTR{type}=="Battery", ACTION=="change", RUN+="/usr/bin/systemctl start rapl-cap.service"

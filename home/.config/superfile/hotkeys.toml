@@ -1,0 +1,91 @@
+##############################################
+#                                            #
+#           Superfile Configuration          #
+#       Full Vim-Keybindings Edition         #
+#                                            #
+##############################################
+
+# Superfile Hotkeys Reference: https://superfile.dev/configure/custom-hotkeys/
+
+###############################################################################
+#                                Global hotkeys                               #
+###############################################################################
+
+# Note: All global hotkeys must be unique.
+
+#-- Basic Actions
+confirm = ['enter', 'l', 'right']
+cd_quit = ['Q', '']
+quit = ['q', 'esc']
+
+#-- Navigation (Vim hjkl, page scroll C-d/C-u, top/bottom gg/G)
+list_down = ['j', 'down']
+list_up = ['k', 'up']
+page_down = ['ctrl+d', 'pgdown']
+page_up = ['ctrl+u', 'pgup']
+
+#-- File Panel Controls & Window Management (Vim Window style: C-w)
+close_file_panel = ['ctrl+w', 'ctrl+q']
+create_new_file_panel = ['ctrl+t', 'n']
+next_file_panel = ['tab', 'L']
+previous_file_panel = ['shift+tab', 'H']
+split_file_panel = ['ctrl+s', 'N']
+open_sort_options_menu = ['o', '']
+pinned_directory = ['P', '']
+toggle_file_preview_panel = ['f', '']
+toggle_reverse_sort = ['R', '']
+
+#-- Focus Manipulation
+focus_on_metadata = ['m', '']
+focus_on_process_bar = ['p', '']
+focus_on_sidebar = ['s', '']
+
+#-- File/Dir Creation & Renaming
+file_panel_item_create = ['a', 'ctrl+n']
+file_panel_item_rename = ['r', 'ctrl+r']
+
+#-- Main File Operations (Vim Yank / Delete / Put)
+copy_items = ['y', 'ctrl+c']
+cut_items = ['x', 'ctrl+x']
+delete_items = ['d', 'delete']
+paste_items = ['p', 'ctrl+v']
+permanently_delete_items = ['D', '']
+
+#-- Archive Manipulation
+compress_file = ['ctrl+a', '']
+extract_file = ['ctrl+e', '']
+
+#-- Editor Actions
+open_current_directory_with_editor = ['E', '']
+open_file_with_editor = ['e', '']
+
+#-- Other Actions
+change_panel_mode = ['v', '']
+copy_path = ['Y', 'ctrl+p']
+copy_present_working_directory = ['c', '']
+open_command_line = [':', '']
+open_help_menu = ['?', '']
+open_spf_prompt = ['>', '']
+open_zoxide = ['z', '']
+toggle_dot_file = ['.', '']
+toggle_footer = ['F', '']
+
+###############################################################################
+#                                Typing hotkeys                               #
+###############################################################################
+
+confirm_typing = ['enter', '']
+cancel_typing = ['ctrl+c', 'esc']
+
+###############################################################################
+#                            Mode-Specific Hotkeys                            #
+###############################################################################
+
+#-- Normal Mode Actions
+parent_directory = ['h', 'left', 'backspace']
+search_bar = ['/', '']
+
+#-- Selection Mode Actions (Visual Mode V / v)
+file_panel_select_mode_items_select_down = ['J', 'shift+down']
+file_panel_select_mode_items_select_up = ['K', 'shift+up']
+file_panel_select_all_items = ['A', '']

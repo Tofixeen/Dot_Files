@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MATLAB
+Comment=Programming and numeric computing platform
+Exec=matlab -desktop -useStartupFolderPref
+Icon=matlab
+Terminal=false
+StartupNotify=false
+Categories=Development;Education;Science;Mathematics;IDE;
+MimeType=application/x-matlab-data;text/x-matlab;

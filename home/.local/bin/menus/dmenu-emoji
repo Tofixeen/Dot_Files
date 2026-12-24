@@ -1,0 +1,3 @@
+#!/bin/sh
+# Super+; and Edit > Emoji & Symbols: Spotlight in emoji mode
+exec "$HOME/.local/bin/launcher" emoji

@@ -1,0 +1,5 @@
+#!/bin/sh
+# superfile with real pictures in st: st draws them itself (src/st/image.c), but
+# spf only sends them to terminals it knows, so it is told a known name.
+case $TERM in st*) export TERM_PROGRAM=ghostty ;; esac
+exec /usr/bin/spf "$@"

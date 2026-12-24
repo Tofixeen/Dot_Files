@@ -1,0 +1,54 @@
+#!/bin/sh
+# Night Shift: warm colours from sunset to sunrise, on the whole screen and in every program.
+# dwl does it in the display hardware (panelcolor.h); this only says when and how warm.
+#   nightshift on|off|toggle     until the next sunset or sunrise
+#   nightshift auto              follow the sun (started at login); sleeps until the next change, no polling
+#   nightshift warm 3800         how warm, 2700 (very) to 6000 (a little)
+#   nightshift status
+state=$HOME/.cache/nightshift; conf=$HOME/.config/nightshift
+k=$(cat "$conf" 2>/dev/null); case $k in [2-6][0-9][0-9][0-9]) ;; *) k=4200 ;; esac
+now() { v=$(cat "$state" 2>/dev/null); [ "${v:-0}" -gt 0 ]; }
+put() {
+	[ "$(cat "$state" 2>/dev/null)" = "$1" ] && return
+	echo "$1" >"$state.new" && mv "$state.new" "$state"
+	# only a dwl that listens for SIGUSR2; another one would exit
+	for p in $(pgrep -u "$(id -u)" -x dwl); do
+		m=$(sed -n 's/^SigBlk:.*\(.\)..$/\1/p' "/proc/$p/status")
+		case $m in [89a-f]) kill -USR2 "$p" ;; esac
+	done
+}
+sun() {	# prints "1|0 seconds-until-the-next-change", 1 = night; place = the main city of the time zone
+	z=$(readlink /etc/localtime); z=${z##*zoneinfo/}
+	pos=$(awk -v z="$z" '$3 == z {print $2; exit}' /usr/share/zoneinfo/zone.tab)
+	awk -v pos="${pos:-+3003+03115}" -v now="$(date +%s)" '
+	function deg(s, n) { n = length(s) > 6 ? 2 : 0	# +DDMM, +DDDMM or with seconds
+		return (substr(s,1,1) == "-" ? -1 : 1) * (int(substr(s,2,length(s)-3-n)) + substr(s,length(s)-1-n,2) / 60) }
+	function rise(day, up,  g, d, eq, c, h) {	# seconds since 1970 of sunrise (up=1) or sunset, UTC
+		g = 2 * pi / 365.25 * ((day + .5 - 10957) % 365.25)
+		eq = 229.18 * (.000075 + .001868*cos(g) - .032077*sin(g) - .014615*cos(2*g) - .040849*sin(2*g))
+		d = .006918 - .399912*cos(g) + .070257*sin(g) - .006758*cos(2*g) + .000907*sin(2*g)
+		c = (cos(90.833*pi/180) - sin(lat)*sin(d)) / (cos(lat)*cos(d))
+		if (c > 1) c = 1; if (c < -1) c = -1
+		h = atan2(sqrt(1 - c*c), c) * 180 / pi
+		return day * 86400 + 60 * (720 - 4 * (lon + (up ? h : -h)) - eq)
+	}
+	BEGIN {
+		pi = atan2(0, -1); match(substr(pos, 2), /[+-]/)
+		lat = deg(substr(pos, 1, RSTART)) * pi / 180; lon = deg(substr(pos, RSTART + 1))
+		for (d = int(now / 86400) - 1; d < now / 86400 + 3; d++) for (up = 1; up >= 0; up--)
+			if ((t = rise(d, up)) > now) { printf "%d %d\n", up, t - now + 5; exit }
+	}'
+}
+case $1 in
+on) put "$k" ;;
+off) put 0 ;;
+toggle) if now; then put 0; else put "$k"; fi ;;
+warm) case $2 in [2-6][0-9][0-9][0-9]) echo "$2" >"$conf"; k=$2; now && put "$k" ;; *) echo "2700 to 6000" >&2; exit 2 ;; esac ;;
+auto)
+	set -- $(sun); [ "$1" = 1 ] && put "$k" || put 0
+	systemctl --user stop nightshift.timer 2>/dev/null; systemctl --user reset-failed nightshift.service 2>/dev/null
+	systemd-run --user -q --unit=nightshift --timer-property=AccuracySec=30s \
+		--on-calendar="$(date -d "@$(($(date +%s) + $2))" '+%Y-%m-%d %H:%M:%S')" "$0" auto ;;
+status) now && echo on || echo off; set -- $(sun); echo "$k K, next change $(date -d "+$2 seconds" +%H:%M)" ;;
+*) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

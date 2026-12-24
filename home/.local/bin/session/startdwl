@@ -1,0 +1,60 @@
+#!/bin/sh
+
+# Ensure user PATH is exported
+export PATH="$HOME/.local/bin:$PATH"
+
+# Wayland environment configuration
+export XDG_CURRENT_DESKTOP=wlroots
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+export GDK_BACKEND="wayland,x11"
+export SDL_VIDEODRIVER=wayland,x11
+export CLUTTER_BACKEND=wayland
+export _JAVA_AWT_WM_NONREPARENTING=1
+export ELECTRON_OZONE_PLATFORM_HINT="auto"
+export QT_QPA_PLATFORMTHEME="qt5ct"
+export XCURSOR_THEME="macos-sequoia"
+export XCURSOR_SIZE=24
+
+# Performance & Battery optimizations:
+# 1. Disable AT-SPI accessibility bus queries (eliminates at-spi-WARNING & D-Bus roundtrip latency on startup)
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+
+# 2. XKB rule defaults (eliminates xkbcomp keycode clipping and redefinition passes)
+export XKB_DEFAULT_RULES=evdev
+export XKB_DEFAULT_MODEL=pc105
+export XKB_DEFAULT_LAYOUT="us,ara"
+export XKB_DEFAULT_OPTIONS="grp:rctrl_rshift_toggle,caps:escape"
+
+# Check if dwl is already running
+if pgrep -x dwl >/dev/null; then
+    echo "DWL is already running!"
+    exit 1
+fi
+
+# Clean up stale locks or sockets
+rm -f /tmp/dwl-*.lock 2>/dev/null
+
+# Cleanly start with dbus-run-session if DBUS_SESSION_BUS_ADDRESS is missing
+DWL_BIN="/usr/local/bin/dwl"
+if [ -x "$HOME/.local/bin/dwl" ]; then
+    DWL_BIN="$HOME/.local/bin/dwl"
+fi
+
+# Messages of dwl and the programs it starts go to a file instead of tty1.
+# dwl.log = this session, dwl.log.old = the one before
+LOG="$HOME/.local/state/dwl.log"
+mkdir -p "${LOG%/*}"
+[ -f "$LOG" ] && mv -f "$LOG" "$LOG.old"
+if : >"$LOG"; then
+    chmod 600 "$LOG"
+    exec >>"$LOG" 2>&1
+fi
+
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+    exec dbus-run-session "$DWL_BIN" -s "$HOME/.local/bin/autostart.sh"
+else
+    exec "$DWL_BIN" -s "$HOME/.local/bin/autostart.sh"
+fi

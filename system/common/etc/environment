@@ -1,0 +1,12 @@
+#
+# This file is parsed by pam_env module
+#
+# Syntax: simple "KEY=VAL" pairs on separate lines
+#
+LIBVA_DRIVER_NAME=iHD
+ANV_VIDEO_DECODE=1
+QT_QPA_PLATFORMTHEME=qt5ct
+GTK_THEME=adw-gtk3-dark
+MOZ_ENABLE_WAYLAND=1
+MOZ_DISABLE_RDD_SANDBOX=1
+MESA_SHADER_CACHE_MAX_SIZE=12G

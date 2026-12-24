@@ -1,0 +1,41 @@
+/* macOS dark, flat. Window buttons are gone: dwl manages the window. */
+@import url("colors.css"); /* written by scripts/theme */
+:root {
+    --toolbar-bgcolor: var(--th-surface, #2c2c2e) !important;
+    --lwt-accent-color: var(--th-bg, #1c1c1e) !important;
+    --toolbox-non-lwt-bgcolor: var(--th-bg, #1c1c1e) !important;
+    --lwt-sidebar-background-color: var(--th-bg, #1c1c1e) !important;
+    --chrome-content-separator-color: var(--th-line, #38383a) !important;
+    --focus-outline-color: var(--th-accent, #0a84ff) !important;
+}
+
+/* no minimise / maximise / close, and no empty space left behind */
+.titlebar-buttonbox-container,
+.titlebar-spacer { display: none !important; }
+
+#navigator-toolbox, #TabsToolbar, #titlebar, #sidebar-header, #sidebar-box {
+    background: var(--th-bg, #1c1c1e) !important;
+}
+#nav-bar, #PersonalToolbar, findbar { background: var(--th-surface, #2c2c2e) !important; }
+
+.tab-background { border-radius: 8px !important; box-shadow: none !important; }
+.tabbrowser-tab:hover:not([selected]) .tab-background { background: var(--th-surface, #2c2c2e) !important; }
+.tabbrowser-tab[selected] .tab-background { background: var(--th-raised, #3a3a3c) !important; }
+.tab-label { color: #8e8e93 !important; }
+.tabbrowser-tab[selected] .tab-label { color: #f2f2f7 !important; }
+
+#urlbar-background, .urlbar-background {
+    background: var(--th-bg, #1c1c1e) !important;
+    border: 1px solid var(--th-line, #38383a) !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+}
+#urlbar[focused] #urlbar-background, #urlbar[focused] .urlbar-background { border-color: var(--th-accent, #0a84ff) !important; }
+
+#nav-bar toolbarbutton, #PersonalToolbar toolbarbutton { border-radius: 6px !important; }
+
+/* no-animations: finish at once instead of "none", so pages waiting for the end still work */
+*, *::before, *::after {
+    animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    transition-duration: .001s !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}

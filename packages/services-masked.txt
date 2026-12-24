@@ -1,0 +1,6 @@
+firewalld.service
+power-profiles-daemon.service
+systemd-rfkill.service
+systemd-rfkill.socket
+thermald.service
+wpa_supplicant.service

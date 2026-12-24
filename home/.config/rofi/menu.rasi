@@ -1,0 +1,9 @@
+/* Menu-bar dropdown: opens under the bar, no search box (typing still filters) */
+@import "macos.rasi"
+window { location: northeast; anchor: northeast; width: 270px; x-offset: -8px; y-offset: 6px; border-radius: 12px; }
+mainbox { padding: 6px; spacing: 4px; children: [ inputbar, listview ]; }
+inputbar { padding: 4px 10px 2px; children: [ prompt ]; }
+prompt { font: "Inter Bold 9"; text-color: @dim; }
+listview { border: 0; padding: 0; spacing: 0; scrollbar: false; fixed-height: false; }
+element { padding: 6px 10px; border-radius: 7px; }
+element-icon { enabled: false; size: 0; }

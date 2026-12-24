@@ -1,0 +1,6 @@
+#!/bin/sh
+# Media keys: any player that speaks MPRIS (browser, mpv, ncspot), else mpd.
+# media play-pause|stop|previous|next
+playerctl "$1" 2>/dev/null && exit
+case $1 in play-pause) c=togglepause ;; previous) c=prev ;; *) c=$1 ;; esac
+systemctl --user -q is-active mpd && exec rmpc "$c" >/dev/null 2>&1

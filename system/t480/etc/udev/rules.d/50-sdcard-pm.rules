@@ -1,0 +1,2 @@
+ACTION=="add", SUBSYSTEM=="scsi", ATTR{type}=="0", ATTR{power/control}="auto"
+ACTION=="add", SUBSYSTEM=="scsi_device", ATTR{power/control}="auto"

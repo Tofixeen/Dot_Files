@@ -1,0 +1,10 @@
+# a second guard: sync.sh does not copy these in the first place
+hosts.yml
+accounts.conf
+*.kdbx
+*.key
+*.pem
+.env
+*.o
+# only on my machine
+/system/reference/

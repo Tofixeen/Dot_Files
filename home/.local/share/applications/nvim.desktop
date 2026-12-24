@@ -1,0 +1,14 @@
+[Desktop Entry]
+# Opens files from the file manager in nvim inside st. The packaged launcher
+# (org.neovim.nvim.desktop) needs a terminal known to GTK, and st is not one.
+Type=Application
+Name=Neovim
+GenericName=Text Editor
+Icon=nvim
+TryExec=nvim
+Exec=st -e nvim %F
+Terminal=false
+StartupNotify=false
+NoDisplay=true
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-python;text/x-lua;text/x-java;text/x-makefile;text/x-log;text/css;text/csv;text/javascript;application/json;application/x-shellscript;application/xml;application/yaml;application/toml;

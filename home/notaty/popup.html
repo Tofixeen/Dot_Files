@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Notaty</title>
+  <style>
+    :root {
+      --bg: #1c1c1e;
+      --card-bg: rgba(34, 34, 34, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --glass-border-highlight: rgba(255, 255, 255, 0.22);
+      --fg: #f3f4f6;
+      --fg-muted: #9ca3af;
+      --accent: #38bdf8;
+      --obsidian: #c084fc;
+      --danger: #f87171;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 410px;
+      max-height: 590px;
+      background: #1c1c1e;
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Header with Dark Glass Aero Aesthetic */
+    header {
+      padding: 12px 16px;
+      background: linear-gradient(180deg, rgba(32, 32, 36, 0.45) 0%, rgba(18, 18, 20, 0.55) 100%);
+      backdrop-filter: blur(5px) saturate(140%);
+      -webkit-backdrop-filter: blur(5px) saturate(140%);
+      border-bottom: 1px solid var(--glass-border);
+      border-top: 1px solid var(--glass-border-highlight);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.3px;
+    }
+
+    .brand img {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+
+    .counter {
+      background: rgba(56, 189, 248, 0.08);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      color: #7dd3fc;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 12px;
+      border: 1px solid rgba(56, 189, 248, 0.2);
+    }
+
+    /* macOS Dark Glass Navigation Tabs */
+    nav {
+      display: flex;
+      background: rgba(20, 20, 22, 0.4);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      border-bottom: 1px solid var(--glass-border);
+      padding: 4px 8px;
+      gap: 6px;
+    }
+
+    nav button {
+      flex: 1;
+      padding: 7px 10px;
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      color: var(--fg-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    nav button.active {
+      color: #ffffff;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    /* Scrollable Container */
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: rgba(18, 18, 20, 0.7);
+    }
+
+    .tab-view { display: none; flex-direction: column; gap: 10px; }
+    .tab-view.active { display: flex; }
+
+    /* Dark Liquid Glass Cards (#222222 Base) */
+    .hl-card {
+      background: rgba(34, 34, 34, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--glass-border);
+      border-top-color: var(--glass-border-highlight);
+      border-radius: 12px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.08);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .hl-card:hover {
+      transform: translateY(-1.5px);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .hl-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--fg-muted);
+      font-weight: 500;
+    }
+
+    .hl-source {
+      color: #38bdf8;
+      text-decoration: none;
+      font-weight: 600;
+      max-width: 260px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hl-quote {
+      border-left: 3.5px solid;
+      padding-left: 10px;
+      color: #f9fafb;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .hl-paragraph {
+      background: rgba(20, 20, 22, 0.6);
+      border: 1px dashed rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 11px;
+      color: #9ca3af;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .hl-actions {
+      display: flex;
+      gap: 6px;
+      justify-content: flex-end;
+      margin-top: 4px;
+    }
+
+    .btn-sm {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%);
+      border: 1px solid var(--glass-border);
+      border-top-color: var(--glass-border-highlight);
+      color: #e5e7eb;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+      transition: all 0.12s ease;
+    }
+
+    .btn-sm:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      transform: translateY(-1px);
+    }
+
+    .btn-sm.danger:hover {
+      background: rgba(248, 113, 113, 0.2);
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.4);
+    }
+
+    .empty {
+      text-align: center;
+      color: var(--fg-muted);
+      padding: 40px 10px;
+      line-height: 1.6;
+    }
+
+    /* Form Fields */
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fg-muted);
+      opacity: 0.85;
+      background: transparent;
+    }
+
+    .field input {
+      background: rgba(28, 28, 32, 0.45);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border: 1px solid var(--glass-border);
+      border-top-color: var(--glass-border-highlight);
+      border-radius: 8px;
+      color: var(--fg);
+      font-family: inherit;
+      font-size: 13px;
+      padding: 8px 11px;
+      outline: none;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+    }
+
+    .field input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+    }
+
+    /* Footer Glass Bar */
+    footer {
+      padding: 10px 14px;
+      background: linear-gradient(180deg, rgba(28, 28, 32, 0.5) 0%, rgba(18, 18, 20, 0.6) 100%);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      border-top: 1px solid var(--glass-border);
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-bar {
+      flex: 1;
+      padding: 8px 12px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--glass-border);
+      border-top-color: var(--glass-border-highlight);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%);
+      color: var(--fg);
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+      transition: all 0.15s ease;
+    }
+
+    .btn-bar:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      transform: translateY(-1.5px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    .btn-bar.accent {
+      background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+      color: #ffffff;
+      border-color: rgba(56, 189, 248, 0.5);
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.45);
+    }
+
+    .btn-bar.accent:hover {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+    }
+
+    .btn-bar.obsidian {
+      background: linear-gradient(180deg, #9333ea 0%, #7e22ce 100%);
+      color: #ffffff;
+      border-color: rgba(192, 132, 252, 0.5);
+      box-shadow: 0 2px 8px rgba(147, 51, 234, 0.45);
+    }
+
+    .btn-bar.obsidian:hover {
+      background: linear-gradient(180deg, #a855f7 0%, #9333ea 100%);
+    }
+
+    .btn-bar.danger {
+      color: var(--danger);
+    }
+
+    .btn-bar.danger:hover {
+      background: rgba(248, 113, 113, 0.2);
+      border-color: rgba(248, 113, 113, 0.4);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/icon-48.png" alt="logo">
+      <span>Notaty</span>
+    </div>
+    <span class="counter" id="countLabel">0 cached</span>
+  </header>
+
+  <nav>
+    <button class="active" data-view="view-cache">Highlights</button>
+    <button data-view="view-obsidian">Obsidian</button>
+    <button data-view="view-config">Config</button>
+  </nav>
+
+  <main>
+    <!-- View 1: Cache Stream -->
+    <div id="view-cache" class="tab-view active">
+      <div id="streamList"></div>
+    </div>
+
+    <!-- View 2: Obsidian Actions -->
+    <div id="view-obsidian" class="tab-view">
+      <div class="field">
+        <label>Connected Obsidian Vault</label>
+        <input type="text" id="obsidianVaultPreview" readonly>
+      </div>
+      <button id="obsidianBulkBtn" class="btn-bar obsidian">💜 Export All to Obsidian Note</button>
+      <button id="exportMdBtn" class="btn-bar">📄 Export as Markdown (.md)</button>
+    </div>
+
+    <!-- View 3: Configuration -->
+    <div id="view-config" class="tab-view">
+      <div class="field">
+        <label for="cfgVault">Obsidian Vault Name</label>
+        <input type="text" id="cfgVault" placeholder="obsidian-NOTES">
+      </div>
+      <div class="field">
+        <label for="cfgFolder">Vault Destination Folder</label>
+        <input type="text" id="cfgFolder" placeholder="Notaty Highlights">
+      </div>
+      <button id="saveCfgBtn" class="btn-bar accent">Save Config</button>
+    </div>
+  </main>
+
+  <footer>
+    <button id="exportJsonBtn" class="btn-bar">Export JSON</button>
+    <button id="clearCacheBtn" class="btn-bar danger">Clear Cache</button>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

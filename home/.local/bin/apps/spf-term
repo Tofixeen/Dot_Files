@@ -1,0 +1,3 @@
+#!/bin/sh
+# superfile scratchpad (Alt+U)
+exec st -n spfm -g 144x41 -e "$HOME/.local/bin/spf" "$@"

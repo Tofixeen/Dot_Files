@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+import sys
+import os
+import re
+import datetime
+
+log_path = "/home/tofix/.winboat/wrapper.log"
+try:
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, "a") as f:
+        f.write(f"[{datetime.datetime.now()}] CALLED WITH: {sys.argv}\n")
+except Exception:
+    pass
+
+cleaned_args = []
+for arg in sys.argv[1:]:
+    # Strip floatbar options (problematic on dwl)
+    if arg.startswith(('/floatbar', '-floatbar')):
+        continue
+    # Strip compression or decorations flags that cause issues
+    if arg in ('-decorations', '+decorations'):
+        continue
+    # Fix xfreerdp 3.x parser error "Invalid quoted argument" when cmd:"" is provided
+    if arg.startswith('/app:'):
+        arg = re.sub(r',cmd:(?:""|\'\'|")', '', arg)
+        arg = re.sub(r',cmd:$', '', arg)
+    cleaned_args.append(arg)
+
+try:
+    with open(log_path, "a") as f:
+        f.write(f"[{datetime.datetime.now()}] EXECUTING: /usr/bin/xfreerdp3 {cleaned_args}\n")
+except Exception:
+    pass
+
+os.execv('/usr/bin/xfreerdp3', ['/usr/bin/xfreerdp3'] + cleaned_args)

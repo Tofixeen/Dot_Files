@@ -1,0 +1,23 @@
+#!/bin/sh
+# Open a project (Super+P): tmux with nvim, a shell below it, and lazygit in window 2.
+# project [folder]    without one: choose from the git folders in $HOME, last used first
+# A project that is open already is picked up where it was left.
+if [ -n "$1" ]; then dir=$(realpath -- "$1"); else
+	list=$({ find "$HOME" -mindepth 1 -maxdepth 4 \( -name node_modules -o -name '.?*' ! -name .git \) -prune \
+			-o -name .git -printf '%T@ %h\n'
+		find "$HOME/.config" "$HOME/.config/src" -maxdepth 2 -name .git -printf '%T@ %h\n'
+		} 2>/dev/null | sort -rn | cut -d' ' -f2- | awk '!s[$0]++' | sed "s|^$HOME|~|")
+	dir=$(printf '%s\n' "$list" | "$HOME/.local/bin/dmenu" -i -p Project) || exit 0
+	dir=$HOME${dir#\~}
+fi
+[ -d "$dir" ] || { notify-send "Project" "No such folder: $dir"; exit 1; }
+s=$(basename "$dir" | tr -c '[:alnum:]_\n-' _)
+
+if ! tmux has-session -t "=$s" 2>/dev/null; then
+	sh=${SHELL:-/bin/sh}
+	tmux new-session -d -s "$s" -n code -c "$dir" -x 200 -y 50 "nvim .; exec $sh"
+	tmux split-window -t "=$s:code" -v -l 25% -c "$dir"
+	[ -e "$dir/.git" ] && tmux new-window -d -t "=$s:" -n git -c "$dir" "lazygit; exec $sh"
+	tmux select-pane -t "=$s:code.{top}"
+fi
+exec setsid -f st -T "$s" -e tmux attach -t "=$s"

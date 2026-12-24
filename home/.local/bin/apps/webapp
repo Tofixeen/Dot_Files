@@ -1,0 +1,3 @@
+#!/bin/sh
+# webapp <address>: a web app in its own browser window (Super+T Telegram, Super+W WhatsApp)
+exec floorp --new-window "$1"

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Lets the processor reach its deep sleep states (PC6/PC8) while the desktop is idle.
+# "deep-idle off" gives the SATA request back.
+D=/sys/kernel/debug/pmc_core
+S=/sys/devices/system/cpu/smt/control
+
+# Low Power switches hyperthreading off. Threads that were off during suspend wake up in a
+# shallow state and hold every core in C1 (package 1.64 W instead of 0.96 W). Switching them
+# on and off once parks them properly again.
+if [ "$1" != off ] && [ "$(cat $S 2>/dev/null)" = off ]; then
+	echo on > $S && sleep 1
+	# Low Power may have been switched off meanwhile: then leave them on
+	[ "$(cat /run/power-mode 2>/dev/null)" = saver ] && echo off > $S
+fi
+
+# The SATA controller always asks for a 10 us wake-up time, also when the disk rests, and
+# that held the whole package in PC2.
+n=0
+while [ ! -e $D/ltr_ignore ] && [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); done
+# find SATA by name: the numbers differ between chipsets
+i=$(awk '$2 ~ /(^|:)SATA$/ { print $1; exit }' $D/ltr_show)
+[ -n "$i" ] || { echo "SATA not found in $D/ltr_show" >&2; exit 1; }
+if [ "$1" = off ]; then echo "$i" > $D/ltr_restore; else echo "$i" > $D/ltr_ignore; fi

@@ -1,0 +1,18 @@
+configuration {
+    modi:                "drun,run,filebrowser";
+    font:                "Inter 11";
+    show-icons:          true;
+    terminal:            "st";
+    drun-display-format: "{name}";
+    disable-history:     false;
+    sidebar-mode:        true;
+    matching:            "fuzzy";
+    sort:                true;
+    sorting-method:      "fzf";
+    scroll-method:       0;
+    display-drun:        "Apps";
+    display-run:         "Commands";
+    display-filebrowser: "Files";
+}
+
+@theme "macos"

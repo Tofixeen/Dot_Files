@@ -1,0 +1,255 @@
+#!/bin/sh
+# theme <image> [-f]: derive the desktop colours from a wallpaper.
+# Runs once per wallpaper change and exits. Everything lands in ~/.cache/theme;
+# each program includes its own file from there.
+T=$HOME/.cache/theme
+FP=$HOME/.floorp/migrated.dev-edition/chrome
+img=$(realpath -- "$1") && [ -f "$img" ] || exit 1
+mkdir -p "$T"
+# same picture as last time (e.g. at login): nothing to do
+[ "$2" != -f ] && [ "$(cat "$T/source" 2>/dev/null)" = "$img" ] && exit 0
+
+# Most vivid common hue -> accent, plus greys lightly tinted with it.
+# Colourless pictures get neutral greys and the macOS blue.
+vars=$(magick -define jpeg:size=384x384 "$img[0]" -alpha off -sample '96x96!' -colorspace sRGB -depth 8 \
+	-colors 24 -format %c histogram:info:- | awk '
+function hue(r,g,b, x,n,d,h) {
+	x=r>g?r:g; x=x>b?x:b; n=r<g?r:g; n=n<b?n:b; d=x-n
+	if (!d) return 0
+	h = x==r ? (g-b)/d : x==g ? 2+(b-r)/d : 4+(r-g)/d
+	return h<0 ? h+6 : h
+}
+function ch(p,q,t) {
+	if (t<0) t+=6; if (t>=6) t-=6
+	return int(255*(t<1 ? p+(q-p)*t : t<3 ? q : t<4 ? p+(q-p)*(4-t) : p)+.5)
+}
+function hsl(h,s,l, q,p) {
+	q = l<.5 ? l*(1+s) : l+s-l*s; p=2*l-q
+	R=ch(p,q,h+2); G=ch(p,q,h); B=ch(p,q,h-2)
+	return sprintf("%02x%02x%02x",R,G,B)
+}
+{
+	i=index($0,"("); if (!i) next
+	n=$1+0; split(substr($0,i+1),c,/[,)]/); r=c[1]/255; g=c[2]/255; b=c[3]/255
+	x=r>g?r:g; x=x>b?x:b; m=r<g?r:g; m=m<b?m:b; d=x-m
+	if (d<.06 || n<90) next   # ignore greys and specks (<1% of the picture)
+	s=sqrt(n)*d
+	if (s>best) { best=s; h=hue(r,g,b); l=(x+m)/2; sat=d/(l<.5 ? x+m : 2-x-m) }
+}
+END {
+	if (best) { t=.10; sat = sat<.6?.6 : sat>.9?.9 : sat; a=hsl(h,sat,.58) }
+	else      { h=3.55; t=.03; sat=.95; a="0a84ff"; R=10; G=132; B=255 }
+	lum=.2126*(R/255)^2.2+.7152*(G/255)^2.2+.0722*(B/255)^2.2
+	printf "accent=%s\nonaccent=%s\n", a, (lum>.36 ? "1c1c1e" : "ffffff")
+	printf "bg=%s\n", hsl(h,t,.105); printf "surface=%s\n", hsl(h,t,.18)
+	printf "raised=%s\n", hsl(h,t,.27); printf "line=%s\n", hsl(h,t,.34)
+	printf "fg=%s\n", hsl(h,t*1.5,.94); printf "dim=%s\n", hsl(h,t,.62)
+	n = sat     # neighbours of the accent for cyan and magenta
+	printf "accent2=%s\n", hsl((h+5.3)%6,n,.66); printf "accent3=%s\n", hsl((h+.7)%6,n,.68)
+	if (!best) printf "accent2=64d2ff\naccent3=bf5af2\n"
+	printf "bright=%s\n", hsl(h,n,.70); printf "glow=%s\n", hsl(h,n,.84)
+	# nearest named accent for libadwaita and the folder icons
+	k = h<.35||h>=5.7 ? "red -red" : h<.75 ? "orange -orange" : \
+	    h<1.2 ? "yellow -yellow" : h<2.6 ? "green -green" : h<3.3 ? "teal " : h<4.2 ? "blue " : \
+	    h<5 ? "purple -purple" : "pink -pink"
+	split(k,kk," "); printf "gaccent=%s\nicons=WhiteSur%s-dark\n", kk[1], kk[2]
+}') && [ -n "$vars" ] || exit 1
+eval "$vars"
+
+put() { cat > "$1.new" && mv "$1.new" "$1"; }   # never leave a half-written file
+echo "$vars" | put "$T/sh"
+printf '%sff %sff %sff %s80\n' "$accent" "$line" "$bg" "$accent" | put "$T/dwl"
+echo "* { bg: #${bg}b3; glass: #${bg}bd; rim: #${glow}38; line: #$line; raised: #$raised; accent: #$accent; onaccent: #$onaccent; }" | put "$T/rofi.rasi"
+put "$T/mako" <<EOF
+background-color=#f5f5f7a6
+border-color=#ffffff8c
+progress-color=over #${accent}66
+text-color=#1d1d1f
+EOF
+put "$T/gtk.css" <<EOF
+@define-color th_accent #$accent;
+@define-color th_onaccent #$onaccent;
+EOF
+cat >> "$T/gtk.css" <<EOF
+@define-color th_bg #$bg;
+@define-color th_surface #$surface;
+@define-color th_raised #$raised;
+@define-color th_line #$line;
+@define-color th_fg #$fg;
+EOF
+# Qt palette (WindowText Button Light Midlight Dark Mid Text BrightText ButtonText
+# Base Window Shadow Highlight HighlightedText Link LinkVisited AlternateBase
+# NoRole ToolTipBase ToolTipText PlaceholderText)
+qt() { echo "$1=#$2, #$surface, #$line, #$raised, #$bg, #$line, #$2, #ffffff, #$2, #$bg, #$bg, #000000, #$3, #$4, #$bright, #$accent3, #$surface, #$2, #$surface, #$fg, #$dim"; }
+{ echo "[ColorScheme]"; qt active_colors "$fg" "$accent" "$onaccent"
+  qt inactive_colors "$fg" "$raised" "$fg"; qt disabled_colors "$dim" "$raised" "$dim"; } | put "$T/qt.conf"
+put "$T/qt.qss" <<EOF
+QPushButton { background: #$raised; border: 1px solid #$line; border-radius: 6px; padding: 4px 12px; }
+QPushButton:hover { background: #$line; }
+QPushButton:default, QPushButton:checked { background: #$accent; border-color: #$accent; color: #$onaccent; }
+QPushButton:disabled { color: #$dim; background: #$surface; }
+QLineEdit { background: #$bg; border: 1px solid #$line; border-radius: 6px; padding: 3px 6px; }
+QLineEdit:focus { border-color: #$accent; }
+QMenu { background: #$raised; border: 1px solid #$line; padding: 4px; }
+QMenu::item { padding: 5px 24px 5px 12px; border-radius: 6px; }
+QMenu::item:selected { background: #$accent; color: #$onaccent; }
+QMenu::separator { height: 1px; background: #$line; margin: 4px 8px; }
+QToolTip { background: #$surface; color: #$fg; border: 1px solid #$line; padding: 4px; }
+EOF
+put "$T/foot.ini" <<EOF
+[colors-dark]
+alpha=0.72
+background=$bg
+foreground=$fg
+regular0=$bg
+regular1=ff453a
+regular2=30d158
+regular3=ffd60a
+regular4=$accent
+regular5=bf5af2
+regular6=64d2ff
+regular7=$fg
+bright0=$dim
+bright4=$bright
+EOF
+put "$T/kitty.conf" <<EOF
+background #$bg
+foreground #$fg
+cursor #$accent
+color0 #$bg
+color1 #ff453a
+color2 #30d158
+color3 #ffd60a
+color4 #$accent
+color5 #bf5af2
+color6 #64d2ff
+color7 #$fg
+color8 #$dim
+color12 #$bright
+EOF
+put "$T/mpv" <<EOF
+osd-font=Inter
+osd-color="#$fg"
+osd-border-color="#$bg"
+background-color="#$bg"
+EOF
+put "$T/nvim.lua" <<EOF
+local hl = function(g, o) vim.api.nvim_set_hl(0, g, o) end
+hl("Visual", { bg = "#$line" })
+hl("Search", { bg = "#$accent", fg = "#$onaccent" })
+hl("IncSearch", { bg = "#$bright", fg = "#1c1c1e" })
+hl("CurSearch", { link = "IncSearch" })
+hl("CursorLine", { bg = "#$surface" })
+hl("CursorLineNr", { fg = "#$accent", bold = true })
+hl("LineNr", { fg = "#$dim" })
+hl("Pmenu", { bg = "#$surface", fg = "#$fg" })
+hl("PmenuSel", { bg = "#$accent", fg = "#$onaccent" })
+hl("StatusLine", { bg = "#$raised", fg = "#$fg" })
+hl("StatusLineNC", { bg = "#$surface", fg = "#$dim" })
+hl("WinSeparator", { fg = "#$line" })
+hl("FloatBorder", { fg = "#$accent" })
+hl("Title", { fg = "#$accent", bold = true })
+hl("Directory", { fg = "#$accent" })
+hl("Function", { fg = "#$bright" })
+hl("Keyword", { fg = "#$accent" })
+hl("Statement", { fg = "#$accent" })
+hl("Type", { fg = "#$accent2" })
+hl("Special", { fg = "#$accent3" })
+hl("Comment", { fg = "#$dim", italic = true })
+EOF
+# superfile: its own theme file with the colours swapped
+SF=$HOME/.config/superfile/theme
+[ -f "$SF/cyber-aero.toml" ] && sed "s/#222222/#$bg/g; s/#ffaa00/#$accent/g; s/#ffc048/#$bright/g; s/#00f0ff/#$accent2/g
+	s/#fff5ea/#$fg/g; s/#3d424b/#$line/g; s/#3a3a3a/#$line/g; s/#3a3224/#$surface/g; s/#453822/#$raised/g; s/#a0aab8/#$dim/g
+	s/#00f59b/#30d158/g; s/#ff3366/#ff453a/g; s/^#.*Palette.*//" "$SF/cyber-aero.toml" | put "$SF/wallpaper.toml"
+# sioyek wants 0..1 floats
+f3() { printf '%d %d %d' "0x${1%????}" "0x$(echo "$1" | cut -c3-4)" "0x${1#????}" | awk '{printf "%.4f %.4f %.4f",$1/255,$2/255,$3/255}'; }
+SI=$HOME/.config/sioyek/prefs_user.config
+[ -f "$SI" ] && sed -E "s/^((dark_mode_|custom_)?background_color|ui_background_color) .*/\1 $(f3 "$bg")/
+	s/^(custom_text_color|ui_text_color) .*/\1 $(f3 "$fg")/
+	s/^(ui_selected_background_color) .*/\1 $(f3 "$accent")/; s/^(ui_selected_text_color) .*/\1 $(f3 "$onaccent")/" "$SI" | put "$SI"
+# VS Code family: only the workbench.colorCustomizations key is touched
+for f in "$HOME/.config/Code - OSS/User/settings.json" "$HOME/.config/Antigravity/User/settings.json"; do
+	[ -f "$f" ] && jq --indent 4 --arg b "#$bg" --arg s "#$surface" --arg r "#$raised" --arg l "#$line" --arg f "#$fg" --arg d "#$dim" --arg a "#$accent" --arg o "#$onaccent" '
+	."workbench.colorCustomizations" = {
+	"editor.background":$b,"sideBar.background":$s,"sideBar.border":$l,"activityBar.background":$b,"activityBar.foreground":$f,
+	"activityBarBadge.background":$a,"activityBarBadge.foreground":$o,"titleBar.activeBackground":$b,"titleBar.activeForeground":$f,
+	"statusBar.background":$s,"statusBar.foreground":$f,"statusBar.border":$l,"tab.activeBackground":$r,"tab.inactiveBackground":$b,
+	"tab.activeBorderTop":$a,"tab.border":$b,"editorGroupHeader.tabsBackground":$b,"panel.background":$b,"panel.border":$l,
+	"terminal.background":$b,"terminal.foreground":$f,"input.background":$s,"dropdown.background":$s,"quickInput.background":$s,
+	"editorWidget.background":$s,"list.activeSelectionBackground":$a,"list.activeSelectionForeground":$o,"list.hoverBackground":$r,
+	"button.background":$a,"button.foreground":$o,"focusBorder":$a,"progressBar.background":$a,"editorCursor.foreground":$a,
+	"editorLineNumber.foreground":$d,"editorLineNumber.activeForeground":$a,"textLink.foreground":$a}' "$f" 2>/dev/null > "$T/json" \
+		&& [ -s "$T/json" ] && cat "$T/json" > "$f"
+done
+# Obsidian snippet (reloaded live)
+O=$HOME/Documents/obsidian-NOTES/.obsidian/snippets
+[ -d "$O" ] && put "$O/wallpaper.css" <<EOF
+/* written by ~/.local/bin/theme */
+.theme-dark {
+  --background-primary: #$bg; --background-primary-alt: #$surface;
+  --background-secondary: #$surface; --background-secondary-alt: #$bg;
+  --background-modifier-border: #$line; --background-modifier-hover: #$raised;
+  --text-normal: #$fg; --text-muted: #$dim; --text-accent: #$bright; --text-on-accent: #$onaccent;
+  --interactive-accent: #$accent; --interactive-accent-hover: #$bright;
+}
+EOF
+# Discord (Vesktop quick CSS, reloaded live); left alone if you write your own
+Q=$HOME/.config/vesktop/settings/quickCss.css
+if [ -f "$Q" ] && { [ ! -s "$Q" ] || head -1 "$Q" | grep -q 'scripts/theme\|bin/theme'; }; then cat > "$Q" <<EOF
+/* written by ~/.local/bin/theme */
+.theme-dark, .visual-refresh.theme-dark, .visual-refresh .theme-dark {
+  --background-primary: #$bg; --background-secondary: #$surface; --background-secondary-alt: #$surface;
+  --background-tertiary: #$bg; --background-floating: #$surface; --channeltextarea-background: #$surface;
+  --background-base-low: #$bg; --background-base-lower: #$bg; --background-base-lowest: #$bg;
+  --background-surface-high: #$surface; --background-surface-higher: #$raised; --chat-background-default: #$surface;
+  --brand-500: #$accent; --brand-560: #$accent; --brand-experiment: #$accent; --text-link: #$bright;
+}
+EOF
+fi
+# folder icons in the nearest colour
+[ -d "$HOME/.local/share/icons/$icons" ] || icons=WhiteSur-dark
+for f in "$HOME"/.config/gtk-[34].0/settings.ini "$HOME/.config/xsettingsd/xsettingsd.conf" "$HOME/.gtkrc-2.0" "$HOME"/.config/qt[56]ct/qt[56]ct.conf; do
+	[ -f "$f" ] && sed -i -E "s/^(gtk-icon-theme-name=\"?|Net\/IconThemeName \"|icon_theme=)[A-Za-z-]+/\1$icons/" "$f"
+done
+# st colour slots (red, green, yellow, magenta and cyan stay as in config.h so
+# output remains easy to tell apart): 0 black, 4/12 blue, 7/8/15 greys,
+# 256 cursor, 257 text under it, 258 foreground, 259 background
+put "$T/st" <<EOF
+0 #$bg
+4 #$accent
+7 #$fg
+8 #$dim
+12 #$bright
+15 #ffffff
+256 #$accent
+257 #$bg
+258 #$fg
+259 #$bg
+EOF
+[ -d "$FP" ] && put "$FP/colors.css" <<EOF
+:root { --th-accent: #$accent; --th-bg: #$bg; --th-surface: #$surface; --th-raised: #$raised; --th-line: #$line; }
+EOF
+printf '%s\n' "$img" > "$T/source"
+[ -n "$THEME_NORELOAD" ] && exit 0
+
+# --- tell running programs ---
+makoctl reload 2>/dev/null
+pkill -USR1 -x nvim   # reapplies nvim.lua
+pkill -HUP -x xsettingsd
+gsettings set org.gnome.desktop.interface icon-theme "$icons" 2>/dev/null
+gsettings set org.gnome.desktop.interface accent-color "$gaccent" 2>/dev/null
+for p in $(pgrep -x dwl); do
+	# only a dwl that listens for SIGUSR2 (it is blocked there for signalfd);
+	# the signal would kill any other build
+	m=$(awk '/^SigBlk/{print substr($2,length($2)-2,1)}' "/proc/$p/status")
+	case $m in [89a-f]) kill -USR2 "$p" ;; esac
+done
+for p in $(pgrep -x st); do
+	for tty in $(ps -o tty= --ppid "$p" | sort -u); do
+		[ -w "/dev/$tty" ] && case $tty in pts/*)
+			awk '$1<256{printf "\033]4;%d;%s\007",$1,$2} $1==256{printf "\033]12;%s\007",$2}
+				$1==258{printf "\033]10;%s\007",$2} $1==259{printf "\033]11;%s\007",$2}' "$T/st" > "/dev/$tty" ;; esac
+	done
+done
+exit 0

@@ -1,0 +1,1 @@
+apps/inkpane-ctl.sh
