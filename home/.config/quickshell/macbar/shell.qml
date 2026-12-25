@@ -27,6 +27,17 @@ ShellRoot {
     property alias light_: light
     property alias kb_: kb
     property string menuRequest: ""
+    // Desktop Switches (penguin menu, or `deskswitch` in a terminal); dwl reads the same file
+    property bool missionOn: true
+    property bool gesturesOn: true
+    property bool dockOn: true
+    FileView { id: swF; path: Quickshell.env("HOME") + "/.config/deskswitches"; watchChanges: true; printErrors: false; blockLoading: true
+        onFileChanged: reload()
+        onLoaded: { const t = text(), on = n => !new RegExp("^" + n + " 0$", "m").test(t); missionOn = on("mission"); gesturesOn = on("gestures"); dockOn = on("dock") } }
+    function deskSwitch(name, on) {
+        if (name === "mission") missionOn = on; else if (name === "gestures") gesturesOn = on; else dockOn = on;
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/deskswitch", name, on ? "on" : "off"]); swT.restart() }
+    Timer { id: swT; interval: 600; onTriggered: swF.reload() }   // the first time there was no file to watch
     property bool barVisible: true
     property bool ccOpen: false
     property bool widgetsOpen: false   // clock: Notification Center widgets

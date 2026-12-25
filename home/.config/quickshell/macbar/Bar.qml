@@ -2,8 +2,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import Quickshell.Services.SystemTray
+import "appmenus.js" as AppMenus
 
 // macOS menu bar for dwl. Left: system menu, app menu, Window/View/Go menus, Draw (Inkpane).
 // Right: menu extras (each opens a macOS style menu), Control Center, clock.
@@ -31,9 +33,11 @@ PanelWindow {
     }
     function term(title, cmd) { s.run("setsid -f st -T '" + title + "' -e bash -c \"" + cmd + "; echo; read -rsn1 -p 'press any key to close'\"") }
     function appName(a) {
-        const names = { "st-256color": "Terminal", "st": "Terminal", "org.pwmt.zathura": "Zathura", "org.gnome.Nautilus": "Files" };
+        const names = { "st-256color": "Terminal", "st": "Terminal", "org.pwmt.zathura": "Zathura", "foot": "Terminal", "org.gnome.Nautilus": "Files", "code-oss": "Code" };
         if (!a) return "Finder";
         if (names[a]) return names[a];
+        const e = DesktopEntries.heuristicLookup(a);   // the name the app gives itself
+        if (e && e.name && e.name.length < 26) return e.name;
         const n = a.split(".").pop().replace(/-256color$/, "");
         return n.charAt(0).toUpperCase() + n.slice(1);
     }
@@ -57,7 +61,21 @@ PanelWindow {
     readonly property bool micMuted: Pipewire.defaultAudioSource?.audio?.muted ?? false
     readonly property bool micOn: /^w\d+$/.test(s.mic_.cls)
     readonly property bool recOn: s.rec_.cls !== "" && !/idle|off/.test(s.rec_.cls) && s.rec_.text.trim() !== ""
-    readonly property string recLabel: !/camera/.test(s.rec_.cls) ? "REC" : /recording/.test(s.rec_.cls) ? "REC + CAM" : "CAM"
+    readonly property bool sharing: /recording/.test(s.rec_.cls)    // purple tile
+    readonly property bool camOn: /camera/.test(s.rec_.cls)         // green dot beside Control Center
+    readonly property bool browser: /floorp|firefox/i.test(dwl.appid)   // History, Bookmarks, Profiles and Tab menus
+    // menus of the app in front (appmenus.js)
+    readonly property var menusOf: AppMenus.find(dwl.appid)
+    readonly property var extraTitles: Object.keys(menusOf.titles || {})
+    onMenusOfChanged: Qt.callLater(() => {   // the app went away while one of its menus was open
+        const a = active;
+        if (a.startsWith("x:") && !extraTitles.includes(a.slice(2)) || a === "format" && !formats || ["history", "bookmarks", "profiles", "tab"].includes(a) && !browser) closeMenu() })
+    readonly property bool formats: menusOf.format === true || browser && /Google Docs|Google Slides|Notion|Gmail|Outlook|Word/.test(dwl.title)
+    function rowsOf(list) { return (list || []).map(r => { if (r === "-") return { sep: true }; const k = AppMenus.split(r[1]);
+        return { text: r[0], right: AppMenus.label(r[1]), action: () => sendKeys(k.mods, k.k) } }) }
+    function withApp(name, rows) { const a = rowsOf(menusOf[name]); return a.length ? a.concat([{ sep: true }], rows) : rows }
+    readonly property var player: Mpris.players.values.find(p => p.isPlaying) ?? Mpris.players.values[0] ?? null
+    readonly property int windowsHere: dwl.tags[curTag]?.c ?? 0
     readonly property string kbText: (s.kb_.text() || "us").trim()
     Binding { target: Theme; property: "sw"; value: bar.screen.width }
     Binding { target: Theme; property: "sh"; value: bar.screen.height }
@@ -81,6 +99,23 @@ PanelWindow {
     Process { id: updProc
         command: ["sh", "-c", "checkupdates 2>/dev/null | wc -l"]
         stdout: StdioCollector { onStreamFinished: { bar.updates = parseInt(text) || 0; bar.updAt = Date.now() } } }
+    // Floorp's own database, only read, and only when one of the two menus opens
+    property var visited: []
+    property var marks: []
+    readonly property string placesCmd: "p=$(sed -n '/^\\[Profile/,/^$/s/^Path=//p' \"$HOME/.floorp/profiles.ini\" | head -1); exec sqlite3 -json \"file:$HOME/.floorp/$p/places.sqlite?immutable=1\" "
+    function parsed(t) { try { return JSON.parse(t) } catch (e) { return [] } }
+    Process { id: visitedProc
+        command: ["sh", "-c", bar.placesCmd + "\"select title, url, max(last_visit_date) d from moz_places where hidden = 0 and title <> '' and last_visit_date is not null group by title order by d desc limit 12\""]
+        stdout: StdioCollector { onStreamFinished: bar.visited = bar.parsed(text) } }
+    Process { id: marksProc
+        command: ["sh", "-c", bar.placesCmd + "\"select f.title folder, b.title, p.url from moz_bookmarks b join moz_places p on p.id = b.fk join moz_bookmarks f on f.id = b.parent where b.type = 1 and p.url not like 'place:%' order by f.id, b.position\""]
+        stdout: StdioCollector { onStreamFinished: bar.marks = bar.parsed(text) } }
+    property var profiles: []
+    FileView { id: profF; path: Quickshell.env("HOME") + "/.floorp/profiles.ini"; printErrors: false
+        onLoaded: bar.profiles = (text().match(/^Name=.*$/gm) || []).map(l => l.slice(5)) }
+    function openUrl(u) { Quickshell.execDetached(["floorp", u]) }
+    function plain(t) { return (t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") }
+    function short(t) { t = t.replace(/[<\n]/g, " "); return t.length > 48 ? t.slice(0, 47) + "…" : t }
     function base(f) { return f.replace(/\/+$/, "").split("/").pop() }
     function openFile(f) { s.run("xdg-open '" + f.replace(/'/g, "'\\''") + "' >/dev/null 2>&1 &") }
     readonly property bool inSt: /^st(-256color)?$/.test(dwl.appid)
@@ -99,7 +134,10 @@ PanelWindow {
     // every item of the menu bar, for the Help search
     function allItems() {
         const out = [], seen = {};
-        const titles = { system: "System", app: appName(dwl.appid), file: "File", edit: "Edit", format: "Format", view: "View", go: "Go", window: "Window" };
+        const titles = { system: "System", app: appName(dwl.appid), file: "File", edit: "Edit", view: "View", go: "Go", window: "Window" };
+        if (formats) titles.format = "Format";
+        for (const x of extraTitles) titles["x:" + x] = x;
+        if (browser) Object.assign(titles, { history: "History", bookmarks: "Bookmarks", profiles: "Profiles", tab: "Tab" });
         const walk = (list, path) => { for (const d of list) {
             if (d.sub) walk(d.sub, path + " ▸ " + d.text);
             else if (d.text && d.action && !d.disabled && !seen[path + d.text]) { seen[path + d.text] = 1; out.push({ d: d, path: path }) } } };
@@ -121,6 +159,9 @@ PanelWindow {
         bar.pop.wantX = x - 4;
         if (name === "wifi") { s.wifiNet_.refresh(); s.wifiNet_.scan() }
         if (name === "bt") btProc.running = true;
+        if (name === "history") visitedProc.running = true;
+        if (name === "bookmarks") marksProc.running = true;
+        if (name === "profiles") profF.reload();
         if (["power", "battery", "system"].includes(name)) pwProc.running = true;
         if (name === "display") s.light_.refresh();
         if (name === "system" || name === "file") recentProc.running = true;
@@ -137,7 +178,8 @@ PanelWindow {
     function closeMenu() { bar.pop.visible = false }
     function refreshLists() { recentProc.running = true; procsProc.running = true; pwProc.running = true }   // for Spotlight
     Connections { target: s; function onCcOpenChanged() { if (!s.ccOpen && !bar.ccSwitch && bar.active === "cc") bar.active = "" } }
-    readonly property var order: ["system", "app", "file", "edit", "format", "view", "go", "window", "help", "inkpane", "cpu", "temp", "ram", "gpu", "rec", "mic", "kb", "sound", "bt", "battery", "wifi", "cc"]
+    readonly property var order: { const o = ["system", "app", "file", "edit", "format", "view", "history", "bookmarks", "profiles", "tab"].concat(extraTitles.map(x => "x:" + x),
+        ["go", "window", "help", "inkpane", "cpu", "temp", "ram", "gpu", "rec", "mic", "play", "sound", "bt", "battery", "wifi", "kb", "cc"]); return o }
     function stepMenu(dir) {   // Left/Right arrows walk the menu titles, like macOS
         let i = order.indexOf(active);
         for (let k = 0; k < order.length; k++) {
@@ -151,12 +193,26 @@ PanelWindow {
                                        action: () => { if (bar.pop.fresh()) return; if (confirm === what) act(); else confirm = what } } }
 
     function items(name) {
+        if (name.startsWith("x:")) return rowsOf((menusOf.titles || {})[name.slice(2)]);
+        const rows = fixedItems(name);
+        if (name === "go" && menusOf.folders) return folderRows().concat([{ sep: true }], rows);
+        return ["file", "edit", "view", "go"].includes(name) ? withApp(name, rows) : rows;
+    }
+    function folderRows() {
+        const h = Quickshell.env("HOME"), f = (t, g, p) => ({ text: t, glyph: g, action: () => Quickshell.execDetached(["nautilus", "--new-window", p]) });
+        return [f("Home", "\u{F02DC}", h), f("Documents", "\u{F0219}", h + "/Documents"), f("Downloads", "\u{F01DA}", h + "/Downloads"), f("Pictures", "\u{F02E9}", h + "/Pictures"), f("Trash", "\u{F01B4}", "trash:///")];
+    }
+    function fixedItems(name) {
         const S = s, D = dwl;
         switch (name) {
         case "system": return [
             { text: "About This Computer", action: () => term("About", "fastfetch") },
             { sep: true },
             { text: "System Settings…", action: () => openMenuAt("cc") },
+            { text: "Desktop Switches", sub: [
+                { text: "Mission Control", check: S.missionOn, action: () => S.deskSwitch("mission", !S.missionOn) },
+                { text: "Touchpad Gestures", check: S.gesturesOn, action: () => S.deskSwitch("gestures", !S.gesturesOn) },
+                { text: "Show Dock", check: S.dockOn, action: () => S.deskSwitch("dock", !S.dockOn) } ] },
             { text: "Spotlight Search…", right: "⌘Space", action: () => S.spotlight("") },
             { text: "Software Update…", right: updates > 0 ? updates + (updates > 1 ? " updates" : " update") : "",
               action: () => term("Software Update", "doas pacman -Syu") },
@@ -257,6 +313,66 @@ PanelWindow {
                 { text: "Paste and Match Style", right: lo ? "⌃⌥⇧V" : "⌃⇧V", disabled: off, action: () => sendKeys(lo ? ["ctrl", "alt", "shift"] : ["ctrl", "shift"], "v") },
             ];
         }
+        case "history": {
+            const a = [
+                { text: "Back", right: "⌃[", action: () => sendKeys(["ctrl"], "bracketleft") },
+                { text: "Forward", right: "⌃]", action: () => sendKeys(["ctrl"], "bracketright") },
+                { sep: true }, { header: "Recently Visited" }];
+            for (const v of visited) a.push({ text: short(v.title), action: () => openUrl(v.url) });
+            if (!visited.length) a.push({ info: "Nothing yet" });
+            a.push({ sep: true },
+                { text: "History Sidebar", right: "⌃H", action: () => sendKeys(["ctrl"], "h") },
+                { text: "Show Full History", right: "⌃⇧H", action: () => sendKeys(["ctrl", "shift"], "h") },
+                { text: "Clear Recent History…", right: "⌃⇧⌦", action: () => sendKeys(["ctrl", "shift"], "Delete") });
+            return a;
+        }
+        case "bookmarks": {
+            const a = [
+                { text: "Bookmark This Tab…", right: "⌃D", action: () => sendKeys(["ctrl"], "d") },
+                { text: "Bookmark All Tabs…", right: "⌃⇧D", action: () => sendKeys(["ctrl", "shift"], "d") },
+                { sep: true },
+                { text: "Bookmark Manager", right: "⌃⇧O", action: () => sendKeys(["ctrl", "shift"], "o") },
+                { text: "Bookmarks Sidebar", right: "⌃B", action: () => sendKeys(["ctrl"], "b") },
+                { text: "Show or Hide Bookmarks Bar", right: "⌃⇧B", action: () => sendKeys(["ctrl", "shift"], "b") }];
+            const row = m => ({ text: short(m.title || m.url), action: () => openUrl(m.url) }), folders = {};
+            for (const m of marks) (folders[m.folder] = folders[m.folder] || []).push(row(m));
+            const bar1 = folders.toolbar || []; delete folders.toolbar;
+            if (bar1.length) a.push({ sep: true }, ...bar1);
+            const nice = { menu: "Bookmarks Menu", unfiled: "Other Bookmarks", mobile: "Mobile Bookmarks" };
+            if (Object.keys(folders).length) a.push({ sep: true });
+            for (const f in folders) a.push({ text: nice[f] || f, sub: folders[f] });
+            return a;
+        }
+        case "profiles": {
+            const a = profiles.map((p, i) => ({ text: p.charAt(0).toUpperCase() + p.slice(1), check: i === 0, action: () => Quickshell.execDetached(["floorp", "-P", p]) }));
+            a.push({ sep: true }, { text: "Manage Profiles…", action: () => openUrl("about:profiles") });
+            return a;
+        }
+        case "tab": return [
+            { text: "New Tab", right: "⌃T", action: () => sendKeys(["ctrl"], "t") },
+            { text: "Reopen Closed Tab", right: "⌃⇧T", action: () => sendKeys(["ctrl", "shift"], "t") },
+            { sep: true },
+            { text: "Next Tab", right: "⌃⇟", action: () => sendKeys(["ctrl"], "Next") },
+            { text: "Previous Tab", right: "⌃⇞", action: () => sendKeys(["ctrl"], "Prior") },
+            { text: "Move Tab Right", right: "⌃⇧⇟", action: () => sendKeys(["ctrl", "shift"], "Next") },
+            { text: "Move Tab Left", right: "⌃⇧⇞", action: () => sendKeys(["ctrl", "shift"], "Prior") },
+            { sep: true },
+            { text: "Mute or Unmute Tab", right: "⌃M", action: () => sendKeys(["ctrl"], "m") },
+            { text: "Reload", right: "⌃R", action: () => sendKeys(["ctrl"], "r") },
+            { sep: true },
+            { text: "Close Tab", right: "⌃W", action: () => sendKeys(["ctrl"], "w") },
+        ];
+        case "play": {
+            const p = player, a = [{ switchRow: "Now Playing", title: true, right: p ? p.identity : "" }, { sep: true }];
+            if (!p) return a.concat([{ info: "Nothing is playing" }, { sep: true },
+                { text: "Spotify", right: "⌘S", action: () => S.run("st -e ncspot") },
+                { text: "Music", right: "⌘⇧S", action: () => S.run("st -e sh -c 'systemctl --user start mpd; exec rmpc'") }]);
+            a.push({ info: "<b>" + plain(p.trackTitle || p.identity) + "</b>" + (p.trackArtist ? "<br>" + plain(p.trackArtist) : "") }, { sep: true },
+                { text: p.isPlaying ? "Pause" : "Play", glyph: p.isPlaying ? "\u{F03E4}" : "\u{F040A}", keep: true, disabled: !p.canTogglePlaying, action: () => p.togglePlaying() },
+                { text: "Next", glyph: "\u{F04AD}", keep: true, disabled: !p.canGoNext, action: () => p.next() },
+                { text: "Previous", glyph: "\u{F04AE}", keep: true, disabled: !p.canGoPrevious, action: () => p.previous() });
+            return a;
+        }
         case "help": {
             const q = bar.pop.query.trim().toLowerCase();
             if (!q) return [
@@ -278,7 +394,7 @@ PanelWindow {
                 { text: "Restore Minimized", right: "⌥⇧N", action: () => key(["alt", "shift"], "n") },
                 { text: D.fullscreen ? "Exit Full Screen" : "Enter Full Screen", right: "F11", disabled: D.appid === "", action: () => key([], "F11") },
                 { sep: true },
-                { text: "Mission Control", right: "⌘↑", action: () => key(["logo"], "Up") },
+                { text: "Mission Control", right: "⌘↑", disabled: !S.missionOn, action: () => key(["logo"], "Up") },
                 { text: "Focus Next", right: "⌥J", action: () => key(["alt"], "j") },
                 { text: "Focus Previous", right: "⌥K", action: () => key(["alt"], "k") },
                 { sep: true },
@@ -355,7 +471,7 @@ PanelWindow {
             { text: "Kill Inkpane", danger: true, action: () => S.run(S.sc + "inkpane-ctl.sh kill") },
         ];
         case "rec": return [
-            { switchRow: recLabel === "CAM" ? "Camera in Use" : recOn ? "Recording" : "Not Recording", title: true },
+            { switchRow: sharing ? "Recording or Sharing" : camOn ? "Camera in Use" : "Not Recording", title: true },
             { sep: true }, { header: "Screen · Mic · Camera" },
             { info: Theme.pango(S.rec_.tip) },
             { sep: true }, { header: "Screenshot" },
@@ -580,8 +696,16 @@ PanelWindow {
         BarItem { bar: bar; menu: "app"; label: bar.appName(dwl.appid); bold: true }
         BarItem { bar: bar; menu: "file"; label: "File" }
         BarItem { bar: bar; menu: "edit"; label: "Edit" }
-        BarItem { bar: bar; menu: "format"; label: "Format" }
+        BarItem { bar: bar; menu: "format"; label: "Format"; visible: bar.formats }
         BarItem { bar: bar; menu: "view"; label: "View" }
+        BarItem { bar: bar; menu: "history"; label: "History"; visible: bar.browser }       // only while the browser is in front
+        BarItem { bar: bar; menu: "bookmarks"; label: "Bookmarks"; visible: bar.browser }
+        BarItem { bar: bar; menu: "profiles"; label: "Profiles"; visible: bar.browser }
+        BarItem { bar: bar; menu: "tab"; label: "Tab"; visible: bar.browser }
+        // the app's own menus (appmenus.js), up to three. Fixed places: titles made on the fly lose the glass highlight
+        BarItem { bar: bar; label: bar.extraTitles[0] ?? ""; menu: label ? "x:" + label : ""; visible: label !== "" }
+        BarItem { bar: bar; label: bar.extraTitles[1] ?? ""; menu: label ? "x:" + label : ""; visible: label !== "" }
+        BarItem { bar: bar; label: bar.extraTitles[2] ?? ""; menu: label ? "x:" + label : ""; visible: label !== "" }
         BarItem { bar: bar; menu: "go"; label: "Go" }
         BarItem { bar: bar; menu: "window"; label: "Window" }
         BarItem { bar: bar; menu: "help"; label: "Help" }
@@ -601,6 +725,7 @@ PanelWindow {
             delegate: Item {
                 id: trayItem
                 required property var modelData
+                visible: !/^(claude|chatgpt)/i.test(modelData.id)   // no AI icons in the bar
                 implicitWidth: 28; implicitHeight: 24
                 anchors.verticalCenter: parent.verticalCenter
                 Rectangle { anchors.fill: parent; radius: 6; color: Qt.rgba(1, 1, 1, 0.12); visible: tm.containsMouse }
@@ -628,27 +753,16 @@ PanelWindow {
                   tint: s.temp_.cls === "critical" ? Theme.red : Theme.fg }
         BarItem { bar: bar; menu: "ram"; glyph: "\u{F035B}"; glyphSize: 14; label: s.ram_.text; tip: "Memory" }
         BarItem { bar: bar; menu: "gpu"; glyph: "\u{F08AE}"; glyphSize: 14; label: s.gpu_.text; tip: "GPU" }
-        // recording: always shown. Grey ring = not recording; red pill = something records the screen (REC), uses the camera (CAM), or both
+        // recording: always shown. Grey ring = nobody sees the screen; purple tile = it is recorded or shared.
+        // The camera has its own sign: the green dot beside Control Center
         BarItem {
             bar: bar; menu: "rec"
             Item {
-                visible: !bar.recOn; width: 14; height: 14; anchors.verticalCenter: parent.verticalCenter
+                visible: !bar.sharing; width: 14; height: 14; anchors.verticalCenter: parent.verticalCenter
                 Rectangle { anchors.fill: parent; radius: 7; color: "transparent"; border.color: Theme.dim; border.width: 1.5 }
                 Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: Theme.dim }
             }
-            Rectangle {
-                visible: bar.recOn; width: recRow.implicitWidth + 12; height: 17; radius: 8.5
-                anchors.verticalCenter: parent.verticalCenter
-                gradient: Gradient { GradientStop { position: 0; color: Qt.lighter(Theme.red, 1.15) } GradientStop { position: 1; color: Theme.red } }
-                Row { id: recRow; anchors.centerIn: parent; spacing: 4
-                    Rectangle { width: 7; height: 7; radius: 3.5; color: "white"; anchors.verticalCenter: parent.verticalCenter
-                        // same 1.6 s pulse in 20 steps a second: a third of the GPU and CPU of a 60 fps animation
-                        property int step: 0
-                        opacity: 1 - 0.75 * (step < 16 ? step : 32 - step) / 16
-                        Timer { interval: 50; repeat: true; running: bar.recOn; onTriggered: parent.step = (parent.step + 1) % 32 } }
-                    Text { text: bar.recLabel; color: "white"; font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
-                }
-            }
+            Tile { visible: bar.sharing; glyph: "\u{F1A5B}" }
         }
         // microphone: always shown. Flat line = idle; orange pill with moving wave = an app is using the mic
         BarItem {
@@ -664,14 +778,14 @@ PanelWindow {
             }
         }
         Sep {}
-        BarItem {   // input source: boxed letters like macOS
-            bar: bar; menu: "kb"
-            Rectangle {
-                width: kbt.implicitWidth + 8; height: 15; radius: 3; color: Theme.fg; anchors.verticalCenter: parent.verticalCenter
-                Text { id: kbt; anchors.centerIn: parent; text: bar.kbText === "us" ? "US" : "AR"; color: Theme.bg
-                       font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
-            }
+        BarItem {   // purple while this desktop has windows to choose from
+            bar: bar; visible: s.missionOn; tip: "Mission Control"; onLeft: () => { bar.closeMenu(); bar.sendKeys(["logo"], "Up") }
+            Tile { glyph: "\u{F05B2}"; on: bar.windowsHere > 1 }
         }
+        BarItem { bar: bar; glyph: "\u{F0F65}"; glyphSize: 15; tint: s.focusOn ? "#a79bff" : Theme.fg
+                  tip: s.focusOn ? "Focus is on: notifications are hidden\nClick to turn it off" : "Focus\nClick to hide notifications"; onLeft: () => s.setFocus(!s.focusOn) }
+        BarItem { bar: bar; menu: "play"; glyph: bar.player?.isPlaying ? "\u{F03E6}" : "\u{F040D}"; glyphSize: 16
+                  onMiddle: () => bar.player?.togglePlaying() }
         BarItem { bar: bar; menu: "sound"; glyph: bar.volGlyph; glyphSize: 16
                   onRight: () => s.run("pavucontrol"); onMiddle: () => { if (s.sink) s.sink.muted = !s.sink.muted }
                   onWheelUp: () => s.setVol(s.volPct + 5); onWheelDown: () => s.setVol(s.volPct - 5) }
@@ -699,9 +813,24 @@ PanelWindow {
             }
         }
         BarItem { bar: bar; menu: "wifi"; onHover: () => { if (bar.active !== "wifi") s.wifiNet_.refresh() } glyph: bar.wifiGlyph; glyphSize: 16; tint: bar.wifiBars < 0 ? Theme.dim : Theme.fg }
-        BarItem { bar: bar; visible: s.focusOn; glyph: "\u{F0594}"; glyphSize: 14; tip: "Focus is on: notifications are hidden\nClick to turn it off"; onLeft: () => s.setFocus(false) }
+        BarItem {   // input source: boxed letters like macOS
+            bar: bar; menu: "kb"
+            Rectangle {
+                width: kbt.implicitWidth + 8; height: 15; radius: 3; color: Theme.fg; anchors.verticalCenter: parent.verticalCenter
+                Text { id: kbt; anchors.centerIn: parent; text: bar.kbText === "us" ? "US" : "AR"; color: Theme.bg
+                       font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
+            }
+        }
         BarItem { bar: bar; glyph: "\u{F0349}"; glyphSize: 16; tip: "Spotlight"; onLeft: () => { if (bar.active === "cc") s.ccOpen = false; else bar.pop.visible = false; s.widgetsOpen = false; if (s.spotOpen) s.spotOpen = false; else s.spotlight("") } }
-        BarItem { bar: bar; menu: "cc"; glyph: "\u{F0521}"; glyphSize: 17 }
+        BarItem {   // the two switches of macOS, and its green dot while a program uses the camera
+            bar: bar; menu: "cc"
+            Item {
+                width: 16; height: 14; anchors.verticalCenter: parent.verticalCenter
+                MiniSwitch { y: 0; lit: true }
+                MiniSwitch { y: 7.6 }
+            }
+            Rectangle { visible: bar.camOn; width: 6; height: 6; radius: 3; color: Theme.green; anchors.verticalCenter: parent.verticalCenter }
+        }
         BarItem {
             bar: bar; label: Qt.formatDateTime(clock.date, "ddd MMM d  h:mm AP")
             tip: Qt.formatDateTime(clock.date, "dddd d MMMM yyyy") + "\nClick: widgets"

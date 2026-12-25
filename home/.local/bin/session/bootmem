@@ -1,0 +1,12 @@
+#!/bin/sh
+# Memory in use a while after login, one block per login; keeps the last 10. autostart.sh runs it once.
+#   bootmem [seconds to wait]      result: ~/.local/state/bootmem.log
+sleep "${1:-0}"
+L="$HOME/.local/state/bootmem.log"
+{
+	free -m | awk -v d="$(date '+%F %H:%M')" -v u="$(cut -d. -f1 /proc/uptime)" '/^Mem/{m=$3} /^Swap/{print d, "up", u "s:", m, "MB used, swap", $3, "MB"}'
+	for p in $(pgrep -u "$(id -u)"); do
+		awk -v n="$(cat /proc/$p/comm 2>/dev/null)" '/^(Pss|SwapPss):/{s+=$2} END{if(s>8192) printf "   %4d MB %s\n", s/1024, n}' /proc/$p/smaps_rollup 2>/dev/null
+	done | sort -nr | head -8
+} >> "$L"
+awk '/ up /{b++} {t[NR]=$0; k[NR]=b} END{for(i=1;i<=NR;i++) if(k[i]>b-10) print t[i]}' "$L" > "$L.n" && mv "$L.n" "$L"

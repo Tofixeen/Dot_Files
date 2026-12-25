@@ -1,0 +1,22 @@
+#!/bin/sh
+# Turn parts of the desktop on and off. Also in the menu bar: penguin > Desktop Switches.
+#   deskswitch                      show all
+#   deskswitch mission|gestures|dock on|off|toggle
+# mission = Mission Control, gestures = all touchpad gestures (scrolling and tapping stay), dock = the Dock
+f="$HOME/.config/deskswitches"
+get() { v=$(sed -n "s/^$1 //p" "$f" 2>/dev/null); [ "$v" = 0 ] && echo 0 || echo 1; }
+m=$(get mission) g=$(get gestures) d=$(get dock)
+word() { [ "$1" = 1 ] && echo on || echo off; }
+if [ $# -eq 0 ]; then
+	echo "mission  $(word $m)"; echo "gestures $(word $g)"; echo "dock     $(word $d)"; exit
+fi
+case $1 in mission) o=$m ;; gestures) o=$g ;; dock) o=$d ;; *) sed -n '3,5s/^# *//p' "$0" >&2; exit 1 ;; esac
+case $2 in on) n=1 ;; off) n=0 ;; toggle) n=$((1 - o)) ;; *) sed -n '3,5s/^# *//p' "$0" >&2; exit 1 ;; esac
+case $1 in mission) m=$n ;; gestures) g=$n ;; dock) d=$n ;; esac
+printf 'mission %s\ngestures %s\ndock %s\n' $m $g $d > "$f"
+[ "$1" = dock ] && exit
+# only a dwl that listens for SIGUSR2; another one would exit
+for p in ${DWLPID:-$(pgrep -u "$(id -u)" -x dwl)}; do
+	s=$(sed -n 's/^SigBlk:[[:space:]]*//p' "/proc/$p/status" 2>/dev/null)
+	case $s in *[89a-f]??) kill -USR2 "$p" ;; esac
+done

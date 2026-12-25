@@ -40,6 +40,7 @@ Item {
         Text {
             visible: b.label !== ""; anchors.verticalCenter: parent.verticalCenter
             text: b.label; color: b.tint
+            renderType: Text.CurveRendering   // titles that appear later got coloured edges otherwise
             font.family: Theme.font; font.pixelSize: 13
             font.weight: b.bold ? Font.Bold : Font.Medium
         }

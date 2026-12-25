@@ -12,14 +12,16 @@ Item {
     readonly property string font: "Inter Variable"
     readonly property string sym: "Symbols Nerd Font"
     readonly property var loc: Qt.locale("en_US")
-    readonly property bool typing: input.text !== "" || r.busy
+    // At rest only picture, name and a hint, as on a Mac; the field comes with the first key or click and goes
+    // again when it has been empty for a while.
+    readonly property bool typing: r.text !== "" || r.busy || r.asked
 
     Item {
         id: back; anchors.fill: parent
         Rectangle { anchors.fill: parent; color: "#1c1c1e" }
-        Image { id: img; anchors.fill: parent; source: f.wall; fillMode: Image.PreserveAspectCrop; sourceSize.width: f.width; asynchronous: true
-            onStatusChanged: if (status === Image.Error && source != f.bigWall) source = f.bigWall
-            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 250 } } }
+        // loaded before the first picture is shown: the lock screen must not fade in grey
+        Image { id: img; anchors.fill: parent; source: f.wall; fillMode: Image.PreserveAspectCrop; sourceSize.width: f.width
+            onStatusChanged: if (status === Image.Error && source != f.bigWall) source = f.bigWall }
         Rectangle {   // only a breath of shade where text stands
             anchors.fill: parent
             gradient: Gradient {
@@ -36,7 +38,8 @@ Item {
     Row {   // like the right end of the menu bar
         anchors { right: parent.right; rightMargin: 14 } height: 28; spacing: 14
         Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 15; radius: 4; color: "#e6ffffff"
-            Text { anchors.centerIn: parent; text: f.r.layout === "us" ? "US" : "AR"; color: "#1d1d1f"; font { family: f.font; pixelSize: 10; weight: Font.Bold } } }
+            Text { anchors.centerIn: parent; text: f.r.layout === "us" ? "US" : "AR"; color: "#1d1d1f"; font { family: f.font; pixelSize: 10; weight: Font.Bold } }
+            MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: f.r.nextLayout() } }
         Text { anchors.verticalCenter: parent.verticalCenter; text: f.r.online ? "\u{F05A9}" : "\u{F05AA}"; color: "white"; font { family: f.sym; pixelSize: 16 } }
         Row {
             visible: f.r.batt !== ""; anchors.verticalCenter: parent.verticalCenter; spacing: 6
@@ -53,22 +56,32 @@ Item {
     }
 
     // ---------- date and clock ----------
+    MouseArea { anchors.fill: parent; z: -1; onClicked: { f.r.ask(); input.forceActiveFocus() } }
     T { id: date; anchors.horizontalCenter: parent.horizontalCenter; y: f.height * 0.085
         text: f.loc.toString(f.r.now, "ddd MMM d"); color: "#e0ffffff"; font.pixelSize: Math.round(f.height * 0.026) }
-    component Digits: Text { color: "white"; // Inter, drawn taller: the shape of the Tahoe clock
+    component Digits: Text { color: "white"   // Inter, drawn taller: the shape of the Tahoe clock
         text: f.loc.toString(f.r.now, "h:mm AP").replace(/ .*/, "")
-        font { family: f.font; pixelSize: Math.round(f.height * 0.135); weight: Font.DemiBold; letterSpacing: -f.height * 0.004; features: ({ "tnum": 1 }) }
+        font { family: f.font; pixelSize: Math.round(f.height * 0.15); weight: Font.DemiBold; letterSpacing: -f.height * 0.004; features: ({ "tnum": 1 }) }
         renderType: Text.CurveRendering
-        transform: Scale { yScale: 1.32 }
+        transform: Scale { yScale: 1.22 }
     }
     Item {
-        id: clock; anchors.horizontalCenter: parent.horizontalCenter; y: date.y + date.height - f.height * 0.012
-        width: d.width + 20; height: d.height * 1.32
-        Item { id: mask; anchors.fill: parent; visible: false; layer.enabled: true; Digits { id: d; x: 10 } Repeater { model: 3; Digits { x: 10 } } }
-        Item { id: soft; anchors.fill: parent; visible: false; layer.enabled: true; Digits { x: 10; color: "black" } }
-        MultiEffect { anchors.fill: parent; source: soft; blurEnabled: true; blur: 0.6; blurMax: 32; opacity: 0.22 }   // lifts it off a bright wallpaper
-        Glass { anchors.fill: parent; wall: back; shape: mask; shine: 0.22; at: Qt.point(clock.x, clock.y) }
-        Item { anchors.fill: parent; opacity: 0.55; layer.enabled: true; Repeater { model: 4; Digits { x: 10 } } }   // one layer, drawn over itself: hides the seams where strokes of a digit overlap
+        id: clock; anchors.horizontalCenter: parent.horizontalCenter; y: date.y + date.height - f.height * 0.018
+        width: d.width + 20; height: d.height * 1.22
+        // drawn over itself: hides the seams where strokes of a digit overlap
+        Item { id: digitsMask; anchors.fill: parent; visible: false; layer.enabled: true; Digits { id: d; x: 10 } Repeater { model: 3; Digits { x: 10 } } }
+        ShaderEffectSource { id: under; anchors.fill: parent; visible: false; sourceItem: back; sourceRect: Qt.rect(clock.x, clock.y, clock.width, clock.height) }
+        MultiEffect { id: haze; anchors.fill: parent; visible: false; layer.enabled: true; source: under; autoPaddingEnabled: false; blurEnabled: true; blur: 1; blurMax: 40; saturation: 0.3 }
+        MultiEffect { anchors.fill: parent; source: digitsMask; colorization: 1; colorizationColor: "black"; blurEnabled: true; blur: 1; blurMax: 48; opacity: 0.20 }   // lifts it off a bright wallpaper
+        ShaderEffect {
+            anchors.fill: parent
+            property var wall: haze
+            property var mask: digitsMask
+            property size px: Qt.size(1 / width, 1 / height)
+            property real body: 0.74
+            property real rim: 0.85
+            fragmentShader: Qt.resolvedUrl("shaders/digits.frag.qsb")
+        }
     }
 
     // ---------- who, and the password ----------
@@ -94,8 +107,15 @@ Item {
                 NumberAnimation { target: sh; property: "x"; to: -7; duration: 70 }
                 NumberAnimation { target: sh; property: "x"; to: 0; duration: 60 } }
             Connections { target: f.r; function onWrong() { shake.restart() } }
-            Glass { anchors.fill: parent; wall: back; light: 0.2; at: Qt.point(who.x + box.x, who.y + box.y) }
-            T { visible: input.text === ""; anchors.centerIn: parent; text: f.r.busy ? "Checking…" : "Enter Password"; color: "#ccffffff"; font.weight: Font.Medium; font.pixelSize: 12 }
+            T { anchors.centerIn: parent; text: "Enter Password"; color: "#d9ffffff"; font.weight: Font.Medium; font.pixelSize: 12
+                opacity: f.typing ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 180 } } }
+            Item {
+                id: field; anchors.fill: parent; opacity: f.typing ? 1 : 0; visible: opacity > 0; scale: 0.94 + 0.06 * opacity
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                Glass { anchors.fill: parent; wall: back; light: 0.2; at: Qt.point(who.x + box.x, who.y + box.y) }
+                T { visible: input.text === "" && !f.r.busy; x: 14; anchors.verticalCenter: parent.verticalCenter; text: "Enter Password"; color: "#99ffffff"; font.weight: Font.Medium; font.pixelSize: 12 }
+                Spinner { on: f.r.busy; anchors { right: parent.right; rightMargin: 9; verticalCenter: parent.verticalCenter } }
+            }
             TextInput {
                 id: input; focus: true; clip: true
                 anchors { fill: parent; leftMargin: 14; rightMargin: 32 } verticalAlignment: TextInput.AlignVCenter
@@ -103,10 +123,15 @@ Item {
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 color: "white"; font { family: f.font; pixelSize: 11; letterSpacing: 2 }
                 readOnly: f.r.busy
+                Keys.onPressed: e => {
+                    // the space bar that wakes the screen is not part of the password
+                    if (e.key === Qt.Key_Space && input.text === "" && (f.r.woke || e.isAutoRepeat)) e.accepted = true;
+                    f.r.ask();
+                }
                 onTextEdited: { f.r.text = text; f.r.note = "" }
                 Connections { target: f.r; function onTextChanged() { if (input.text !== f.r.text) input.text = f.r.text } }
                 Keys.onReturnPressed: f.r.enter(); Keys.onEnterPressed: f.r.enter()
-                Keys.onEscapePressed: f.r.text = ""
+                Keys.onEscapePressed: { f.r.text = ""; f.r.asked = false }
                 Component.onCompleted: forceActiveFocus()
             }
             Rectangle {

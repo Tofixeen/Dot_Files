@@ -16,7 +16,6 @@ thinkfan-sleep.service
 thinkfan-wakeup.service
 thinkfan.service
 throttled.service
-tlp-pd.service
 tlp.service
 ufw.service
 upower.service

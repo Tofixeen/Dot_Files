@@ -23,7 +23,7 @@ typedef struct {
 	double off0, off1, start; /* sliding sideways to another desktop */
 } Card;
 
-enum { PILLH = 28, PILLS = 32 };
+enum { PILLH = 28, PILLS = 32, CROSS = 26 };
 enum { SwipeNone, SwipeNew, SwipeSide, SwipeStep, SwipeUp }; /* what the fingers do */
 
 static struct {
@@ -33,7 +33,9 @@ static struct {
 	struct wl_list cards; /* lowest first */
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_rect *shade, *ring;
-	struct wlr_scene_buffer *label;
+	struct wlr_scene_buffer *label, *cross; /* title; button that closes the window */
+	struct wlr_box crossbox;
+	double closed; /* when it was last used */
 	Card *hover;
 	struct { struct wlr_scene_buffer *b; struct wlr_box box; uint32_t tag; Monitor *m; } pill[PILLS];
 	int npills;
@@ -50,7 +52,8 @@ static struct {
 } swipe;
 
 static struct wlr_pointer_gestures_v1 *gestures;
-static int swipepassed; /* this swipe belongs to a program */
+static int swipepassed, pinchpassed, holdpassed; /* this one belongs to a program */
+static int missionoff, gesturesoff; /* switched off by the user, see loadswitches() */
 
 static struct wlr_buffer *
 pill(const char *text, int active, int most)
@@ -93,6 +96,35 @@ pill(const char *text, int active, int most)
 	cairo_surface_destroy(s);
 	pango_font_description_free(font);
 	g_object_unref(l);
+	return &p->base;
+}
+
+static struct wlr_buffer *
+crosspic(void)
+{
+	/* White cross on a dark disc */
+	Picture *p = picture(CROSS, CROSS);
+	cairo_surface_t *s = cairo_image_surface_create_for_data((unsigned char *)p->data,
+			CAIRO_FORMAT_ARGB32, CROSS, CROSS, CROSS * 4);
+	cairo_t *cr = cairo_create(s);
+	double c = CROSS / 2.0, a = 4.5;
+
+	cairo_arc(cr, c, c, c - 1, 0, 2 * PI);
+	cairo_set_source_rgba(cr, 0.16, 0.16, 0.18, 0.94);
+	cairo_fill_preserve(cr);
+	cairo_set_source_rgba(cr, 1, 1, 1, 0.45);
+	cairo_set_line_width(cr, 1);
+	cairo_stroke(cr);
+	cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
+	cairo_set_line_width(cr, 2);
+	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+	cairo_move_to(cr, c - a, c - a);
+	cairo_line_to(cr, c + a, c + a);
+	cairo_move_to(cr, c + a, c - a);
+	cairo_line_to(cr, c - a, c + a);
+	cairo_stroke(cr);
+	cairo_destroy(cr);
+	cairo_surface_destroy(s);
 	return &p->base;
 }
 
@@ -223,7 +255,8 @@ missionlayout(Monitor *m)
 static void
 missionhover(Card *k)
 {
-	/* A frame around the window under the pointer, and its title */
+	/* A frame around the window under the pointer, its title and a button to close it */
+	struct wlr_buffer *pic;
 	int w;
 
 	if (k == mission.hover)
@@ -232,6 +265,9 @@ missionhover(Card *k)
 	if (mission.label)
 		wlr_scene_node_destroy(&mission.label->node);
 	mission.label = NULL;
+	if (mission.cross)
+		wlr_scene_node_destroy(&mission.cross->node);
+	mission.cross = NULL;
 	wlr_scene_node_set_enabled(&mission.ring->node, k != NULL);
 	if (k) {
 		struct wlr_box b = {k->to.x - 5, k->to.y - 5, k->to.width + 10, k->to.height + 10};
@@ -245,6 +281,14 @@ missionhover(Card *k)
 		if ((mission.label = pillshow(client_get_title(k->c), 0, 360, &w)))
 			wlr_scene_node_set_position(&mission.label->node,
 					k->to.x + (k->to.width - w) / 2, k->to.y + k->to.height + 8);
+		pic = crosspic();
+		mission.cross = wlr_scene_buffer_create(mission.tree, pic);
+		wlr_buffer_drop(pic); /* the scene has it */
+		mission.crossbox = (struct wlr_box){k->to.x - CROSS / 2, k->to.y - CROSS / 2, CROSS, CROSS};
+		if (mission.cross) {
+			wlr_scene_buffer_set_opacity(mission.cross, (float)mission.p);
+			wlr_scene_node_set_position(&mission.cross->node, mission.crossbox.x, mission.crossbox.y);
+		}
 	}
 	if (selmon)
 		wlr_output_schedule_frame(selmon->wlr_output);
@@ -360,7 +404,7 @@ missionstart(void)
 
 	if (missionon)
 		return 1;
-	if (locked || !selmon || !selmon->wlr_output->enabled || cursor_mode != CurNormal || seat->drag)
+	if (missionoff || locked || !selmon || !selmon->wlr_output->enabled || cursor_mode != CurNormal || seat->drag)
 		return 0;
 	wl_list_for_each_safe(g, tmp, &genies, link)
 		genieend(g);
@@ -467,6 +511,8 @@ missionstep(double now)
 	wlr_scene_rect_set_color(mission.shade, (float[4]){0, 0, 0, (float)(0.35 * mission.p)});
 	for (i = 0; i < mission.npills; i++)
 		wlr_scene_buffer_set_opacity(mission.pill[i].b, (float)mission.p);
+	if (mission.cross)
+		wlr_scene_buffer_set_opacity(mission.cross, (float)mission.p);
 	wl_list_for_each_safe(k, tmp, &mission.cards, link) {
 		Genie *g = k->g;
 		struct wlr_box *b = &k->c->geom;
@@ -526,6 +572,14 @@ missionpointer(void)
 	return !l || l->layer_surface->current.layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP;
 }
 
+static int
+missioncross(void)
+{
+	/* Is the pointer on the button that closes the window? */
+	return mission.cross && mission.hover
+		&& wlr_box_contains_point(&mission.crossbox, cursor->x, cursor->y);
+}
+
 static void
 missionmotion(void)
 {
@@ -534,6 +588,8 @@ missionmotion(void)
 	if (!missionpointer())
 		return;
 	wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+	if (missioncross()) /* it reaches a little past its window */
+		return;
 	wl_list_for_each_reverse(k, &mission.cards, link)
 		if (!k->off1 && wlr_box_contains_point(&k->to, cursor->x, cursor->y))
 			break;
@@ -553,6 +609,14 @@ missionpress(void)
 			view(&(Arg){.ui = mission.pill[i].tag});
 			return 1;
 		}
+	if (missioncross()) {
+		/* The overview stays; the window may still ask whether to save */
+		mission.closed = timems();
+		client_send_close(mission.hover->c);
+		return 1;
+	}
+	if (mission.closed > 0 && timems() - mission.closed < 400)
+		return 1; /* second half of a double click: do not pick another window */
 	missionmotion();
 	missionclose(mission.hover ? mission.hover->c : NULL);
 	return 1;
@@ -734,6 +798,9 @@ swipebegin(struct wl_listener *listener, void *data)
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 	swipeend(1);
+	swipepassed = 0;
+	if (gesturesoff)
+		return;
 	if ((swipepassed = e->fingers != 3)) {
 		wlr_pointer_gestures_v1_send_swipe_begin(gestures, seat, e->time_msec, e->fingers);
 		return;
@@ -833,36 +900,70 @@ pinchbegin(struct wl_listener *listener, void *data)
 {
 	struct wlr_pointer_pinch_begin_event *e = data;
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
-	wlr_pointer_gestures_v1_send_pinch_begin(gestures, seat, e->time_msec, e->fingers);
+	if ((pinchpassed = !gesturesoff))
+		wlr_pointer_gestures_v1_send_pinch_begin(gestures, seat, e->time_msec, e->fingers);
 }
 
 static void
 pinchupdate(struct wl_listener *listener, void *data)
 {
 	struct wlr_pointer_pinch_update_event *e = data;
-	wlr_pointer_gestures_v1_send_pinch_update(gestures, seat, e->time_msec, e->dx, e->dy,
-			e->scale, e->rotation);
+	if (pinchpassed)
+		wlr_pointer_gestures_v1_send_pinch_update(gestures, seat, e->time_msec, e->dx, e->dy,
+				e->scale, e->rotation);
 }
 
 static void
 pinchend(struct wl_listener *listener, void *data)
 {
 	struct wlr_pointer_pinch_end_event *e = data;
-	wlr_pointer_gestures_v1_send_pinch_end(gestures, seat, e->time_msec, e->cancelled);
+	if (pinchpassed)
+		wlr_pointer_gestures_v1_send_pinch_end(gestures, seat, e->time_msec, e->cancelled);
 }
 
 static void
 holdbegin(struct wl_listener *listener, void *data)
 {
 	struct wlr_pointer_hold_begin_event *e = data;
-	wlr_pointer_gestures_v1_send_hold_begin(gestures, seat, e->time_msec, e->fingers);
+	if ((holdpassed = !gesturesoff))
+		wlr_pointer_gestures_v1_send_hold_begin(gestures, seat, e->time_msec, e->fingers);
 }
 
 static void
 holdend(struct wl_listener *listener, void *data)
 {
 	struct wlr_pointer_hold_end_event *e = data;
-	wlr_pointer_gestures_v1_send_hold_end(gestures, seat, e->time_msec, e->cancelled);
+	if (holdpassed)
+		wlr_pointer_gestures_v1_send_hold_end(gestures, seat, e->time_msec, e->cancelled);
+}
+
+static int
+loadswitches(void)
+{
+	/* The switches of the menu bar (deskswitch writes them and sends SIGUSR2).
+	 * No file = all on. Returns 1 if one has changed. */
+	char path[PATH_MAX], name[32];
+	int on, nomission = 0, nogestures = 0, changed;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/%s", getenv("HOME"), switchfile);
+	if ((f = fopen(path, "r"))) {
+		while (fscanf(f, "%31s %d", name, &on) == 2) {
+			if (!strcmp(name, "mission"))
+				nomission = !on;
+			else if (!strcmp(name, "gestures"))
+				nogestures = !on;
+		}
+		fclose(f);
+	}
+	changed = nomission != missionoff || nogestures != gesturesoff;
+	missionoff = nomission;
+	gesturesoff = nogestures;
+	if (gesturesoff)
+		swipeend(1);
+	if (missionoff && missionon)
+		missionclose(NULL);
+	return changed;
 }
 
 static struct wl_listener gesturelisteners[] = {

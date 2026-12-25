@@ -1,0 +1,45 @@
+#!/bin/sh
+# wallpaper-cycle          pick a random wallpaper folder (not the last one) and show
+#                          a new picture from it every minute; autostart.sh runs this at login
+# wallpaper-cycle FOLDER   the same with this folder (a name in walls/ or a path)
+# wallpaper-cycle stop     keep the picture that is shown now
+# Seconds between pictures: WALL_SECS (60). Waits while the screen is locked.
+walls=$HOME/Pictures/wallpapers/walls
+last=$HOME/.cache/wallpaper-folder
+run=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+pidf=$run/wallpaper-cycle.pid
+
+pics() { find -L "$1" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' \); }
+
+# only one at a time: end the one that is running
+old=$(cat "$pidf" 2>/dev/null)
+[ -n "$old" ] && [ "$old" != $$ ] && grep -qa wallpaper-cycle "/proc/$old/cmdline" 2>/dev/null && kill "$old"
+rm -f "$pidf"
+[ "$1" = stop ] && exit 0
+
+if [ -n "$1" ]; then
+	dir=$1; [ -d "$walls/$1" ] && dir=$walls/$1
+else
+	dir=$(find -L "$walls" -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -empty |
+		grep -vxF -e "$(cat "$last" 2>/dev/null || echo -)" | shuf -n 1)
+fi
+if [ ! -d "$dir" ] || [ -z "$(pics "$dir")" ]; then
+	echo "wallpaper-cycle: no pictures in '${dir:-$walls}'" >&2
+	[ -n "$1" ] || "$HOME/.local/bin/set-wallpaper"   # at login: at least the last picture
+	exit 1
+fi
+printf '%s\n' "$dir" >"$last"
+echo $$ >"$pidf"
+
+while :; do
+	list=$(pics "$dir" | shuf)   # every picture once, then a new order
+	[ -n "$list" ] || exit 1
+	while IFS= read -r pic; do
+		"$HOME/.local/bin/set-wallpaper" "$pic" </dev/null
+		sleep "${WALL_SECS:-60}"
+		while [ -e "$run/lock.lock" ] && ! flock -n "$run/lock.lock" true; do sleep 5; done
+		pgrep -u "$(id -u)" -x dwl >/dev/null || exit 0   # logged out
+	done <<-LIST
+	$list
+	LIST
+done

@@ -40,6 +40,7 @@ static const double swipewide = 420,
                                         for the whole way to Mission Control */
 static const int barms =
     240; /* full screen: menu bar and title bar sliding in, see space.h */
+static const char switchfile[] = ".config/deskswitches"; /* in $HOME; see loadswitches() */
 static const char nightfile[] =
     ".cache/nightshift";       /* Night Shift, see panelcolor.h */
 static const int waitms = 360; /* longest wait for a window to redraw */
@@ -79,6 +80,7 @@ static const unsigned int snap = 30; /* snap pixel */
 static const char powermodefile[] = "/run/power-mode"; /* written by rapl-cap */
 static const int batteryfps = 0;
 static const int saverfps = 30;
+static const int lockms = 420, wakems = 500; /* lock screen fades in and out; screen wakes from black */
 static const int wallms = 700; /* blend to a new wallpaper and its colours */
 /* these four are replaced at runtime by ~/.cache/theme/dwl */
 static float rootcolor[] = COLOR(0x1c1c1eff);

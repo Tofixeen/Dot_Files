@@ -288,6 +288,7 @@ typedef struct {
 	struct wlr_box frame; /* outer box of the border, unscaled */
 	int bw, radius;
 	float bcolor[4];
+	int still; /* fades without shrinking */
 } Ghost;
 
 /* Used to draw the contents of a window at another size */
@@ -855,8 +856,8 @@ int
 ghoststep(Ghost *g, double now)
 {
 	/* Shrink towards the centre while fading out */
-	double k = settle(MIN(1.0, MAX(0.0, (now - g->start) / closems)));
-	double f = closescale + (1.0 - closescale) * k;
+	double k = settle(MIN(1.0, MAX(0.0, (now - g->start) / (g->still ? lockms : closems))));
+	double f = g->still ? 1.0 : closescale + (1.0 - closescale) * k;
 	double cx = g->box.x + g->box.width / 2.0, cy = g->box.y + g->box.height / 2.0;
 	float alpha = (float)k;
 	struct wlr_box b;
@@ -921,6 +922,7 @@ static int titletop(Client *c);
 #include "dock.h"
 #include "edge.h"
 #include "mission.h"
+#include "lock.h"
 
 int
 layerstep(LayerSurface *l, double now)
@@ -2059,6 +2061,7 @@ commitlocksurface(struct wl_listener *listener, void *data)
 
 	wl_list_remove(&m->commit_lock_surface.link);
 	wl_list_init(&m->commit_lock_surface.link);
+	lockdrawn();
 
 	motionnotify(0, NULL, 0, 0, 0, 0);
 }
@@ -2645,9 +2648,14 @@ destroylock(SessionLock *lock, int unlock)
 	Monitor *m;
 
 	wlr_seat_keyboard_notify_clear_focus(seat);
-	if ((locked = !unlock))
+	wl_event_source_timer_update(locktimer, 0);
+	lockfade = LockIdle;
+	if ((locked = !unlock)) {
+		wlr_scene_node_set_enabled(&locked_bg->node, 1);
 		goto destroy;
+	}
 
+	unlockfade(lock);
 	wlr_scene_node_set_enabled(&locked_bg->node, 0);
 	/* The lock surfaces are destroyed after this: don't give them the pointer */
 	wlr_scene_node_set_enabled(&lock->scene->node, 0);
@@ -3257,6 +3265,8 @@ keybinding(uint32_t mods, xkb_keysym_t sym)
 	 * processing.
 	 */
 	const Key *k;
+	if (locked && !lockedkey(mods, sym))
+		return NULL;
 	for (k = keys; k < END(keys); k++) {
 		if (CLEANMASK(mods) == CLEANMASK(k->mod) && sym == k->keysym && k->func)
 			return k;
@@ -3286,10 +3296,10 @@ keypress(struct wl_listener *listener, void *data)
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
-	/* On _press_ if there is no active screen locker,
-	 * attempt to process a compositor keybinding. */
-	if (!locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-		if (missionkeys() && !CLEANMASK(group->mods) && missionkey(group->keysyms[0])) {
+	/* On _press_ attempt to process a compositor keybinding. While locked,
+	 * keybinding() only knows the volume, brightness and media keys. */
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		if (!locked && missionkeys() && !CLEANMASK(group->mods) && missionkey(group->keysyms[0])) {
 			consumed[event->keycode] = 1;
 			wl_event_source_timer_update(group->key_repeat_source, 0);
 			return;
@@ -3390,7 +3400,7 @@ keyrepeat(void *data)
 {
 	KeyboardGroup *group = data;
 	/* a vt switch takes the keyboard mid-press and the release never arrives */
-	if (locked || group->wlr_group->keyboard.repeat_info.rate <= 0
+	if (group->wlr_group->keyboard.repeat_info.rate <= 0
 			|| (session && !session->active))
 		return 0;
 
@@ -3421,8 +3431,8 @@ locksession(struct wl_listener *listener, void *data)
 {
 	struct wlr_session_lock_v1 *session_lock = data;
 	SessionLock *lock;
+	int again = locked; /* the last lock screen died: no look at the desktop */
 	missionkill();
-	wlr_scene_node_set_enabled(&locked_bg->node, 1);
 	if (cur_lock) {
 		wlr_session_lock_v1_destroy(session_lock);
 		return;
@@ -3451,7 +3461,7 @@ locksession(struct wl_listener *listener, void *data)
 	LISTEN(&session_lock->events.destroy, &lock->destroy, destroysessionlock);
 	LISTEN(&session_lock->events.unlock, &lock->unlock, unlocksession);
 
-	wlr_session_lock_v1_send_locked(session_lock);
+	lockbegin(!again);
 }
 
 void
@@ -3812,6 +3822,8 @@ outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
 		wlr_output_configuration_v1_send_failed(config);
 		return;
 	}
+	if (!test && lockfade) /* a frame is built below, before updatemons() */
+		lockshow();
 
 	/* Outputs that reconnected while off were never modeset, so clients
 	 * enabling them without choosing a mode request a 0x0 custom mode */
@@ -3949,6 +3961,8 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	if (event->mode && !m->wlr_output->current_mode)
 		wlr_output_state_set_mode(&state, wlr_output_preferred_mode(m->wlr_output));
 	setmonoff(m->wlr_output, !event->mode);
+	if (event->mode && m->asleep)
+		veildrop(m);
 	wlr_output_commit_state(m->wlr_output, &state);
 
 	m->asleep = !event->mode;
@@ -4107,6 +4121,8 @@ rendermon(struct wl_listener *listener, void *data)
 	if (themefading && !themestep(ms))
 		animating = 1;
 	if (missionstep(ms))
+		animating = 1;
+	if (!lockstep(ms))
 		animating = 1;
 	if (spacestep(m, ms))
 		animating = 1;
@@ -4584,6 +4600,7 @@ setup(void)
 	/* Loading the fonts takes 0.1 s and more: now, not in the first animation */
 	wlr_buffer_drop(titletext("dwl (0123456789)"));
 	loadnight();
+	loadswitches();
 	wl_list_init(&ghosts);
 	wl_list_init(&genies);
 
@@ -4710,9 +4727,15 @@ setup(void)
 
 	session_lock_mgr = wlr_session_lock_manager_v1_create(dpy);
 	wl_signal_add(&session_lock_mgr->events.new_lock, &new_session_lock);
-	locked_bg = wlr_scene_rect_create(layers[LyrBlock], sgeom.width, sgeom.height,
+	/* all of any layout, always: see lock.h */
+	locked_bg = wlr_scene_rect_create(layers[LyrBlock], 65536, 65536,
 			(float [4]){0.1f, 0.1f, 0.1f, 1.0f});
+	wlr_scene_node_set_position(&locked_bg->node, -32768, -32768);
 	wlr_scene_node_set_enabled(&locked_bg->node, 0);
+	veil = wlr_scene_rect_create(layers[LyrBlock], 0, 0, (float [4]){0, 0, 0, 1});
+	veil->accepts_input = false;
+	wlr_scene_node_set_enabled(&veil->node, 0);
+	locktimer = wl_event_loop_add_timer(event_loop, locktimeout, NULL);
 
 	foreign_toplevel_list = wlr_ext_foreign_toplevel_list_v1_create(dpy,1);
 	dockmgr = wlr_foreign_toplevel_manager_v1_create(dpy);
@@ -5014,7 +5037,7 @@ int
 themesig(int signo, void *data)
 {
 	Monitor *m;
-	if (loadnight()) /* only that has changed */
+	if (loadswitches() | loadnight()) /* only that has changed */
 		return 0;
 	loadtheme();
 	themestart = timems();
@@ -5323,6 +5346,8 @@ updatemons(struct wl_listener *listener, void *data)
 	size_t i;
 
 	missionkill();
+	if (lockfade)
+		lockshow();
 	/* First remove from the layout the disabled monitors */
 	wl_list_for_each(m, &mons, link) {
 		if (m->wlr_output->enabled)
@@ -5354,10 +5379,6 @@ updatemons(struct wl_listener *listener, void *data)
 
 	wlr_scene_node_set_position(&root_bg->node, sgeom.x, sgeom.y);
 	wlr_scene_rect_set_size(root_bg, sgeom.width, sgeom.height);
-
-	/* Make sure the clients are hidden when dwl is locked */
-	wlr_scene_node_set_position(&locked_bg->node, sgeom.x, sgeom.y);
-	wlr_scene_rect_set_size(locked_bg, sgeom.width, sgeom.height);
 
 	wl_list_for_each(m, &mons, link) {
 		if (!m->wlr_output->enabled)

@@ -18,8 +18,10 @@ PanelWindow {
     // Only a real display has a size and a name; Qt puts a nameless placeholder in between.
     readonly property var display: Quickshell.screens.find(d => d.name !== "" && d.width > 0) ?? null
     visible: false
+    readonly property bool on: s.dockOn             // Desktop Switches
+    onOnChanged: { closeAll(); visible = false; if (on) backT.restart() }
     onDisplayChanged: { visible = false; if (display) backT.restart() }
-    Timer { id: backT; interval: 150; running: true; onTriggered: if (dock.display) { dock.screen = dock.display; dock.visible = true; hideT.restart(); places.restart() } }
+    Timer { id: backT; interval: 150; running: true; onTriggered: if (dock.display && dock.on) { dock.screen = dock.display; dock.visible = true; hideT.restart(); places.restart() } }
     readonly property var s: shell
 
     // ---------- settings ----------
@@ -162,7 +164,8 @@ PanelWindow {
             { text: hiding ? "Turn Hiding Off" : "Turn Hiding On", action: () => { hiding = !hiding; save(); places.restart() } },
             { text: magnify ? "Turn Magnification Off" : "Turn Magnification On", action: () => { magnify = !magnify; save() } },
             { sep: true }, { header: "Size" },
-            { slider: (size - 28) / 44 * 100, glyph: "\u{F004C}", move: v => resize(28 + v * 0.44) } ];
+            { slider: (size - 28) / 44 * 100, glyph: "\u{F004C}", move: v => resize(28 + v * 0.44) },
+            { sep: true }, { text: "Turn Dock Off", action: () => s.deskSwitch("dock", false) } ];
         if (k === "trash") return [
             { text: "Open", action: () => click(k) }, { sep: true },
             { text: "Empty Trash", disabled: trashCount === 0, sub: [

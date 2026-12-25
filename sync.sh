@@ -25,7 +25,7 @@ for d in quickshell systemd zsh fastfetch nvim tmux foot mako rofi satty inkpane
 	xdg-desktop-portal xdg-desktop-portal-wlr xsettingsd qt5ct qt6ct gtk-3.0 gtk-4.0 \
 	easyeffects featherpad flameshot libfm pcmanfm; do
 	dir ".config/$d" "${junk[@]}" --exclude=.zcompdump --exclude=bookmarks \
-		--exclude=helper/dwl-state --exclude=helper/iwd-wifi --exclude=helper/paste-key
+		--exclude=helper/dwl-state --exclude=helper/iwd-wifi --exclude=helper/paste-key --exclude=helper/screen-power
 done
 for f in mimeapps.list electron-flags.conf electron42-flags.conf electron43-flags.conf ncspot/config.toml \
 	aerc/aerc.conf aerc/binds.conf OpenTabletDriver/settings.json falkon/plugins/notaty \

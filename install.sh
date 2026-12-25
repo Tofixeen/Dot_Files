@@ -171,7 +171,7 @@ build() {
 	# shellcheck disable=SC2046  # several flags on purpose
 	cc -O2 -o "$S/dwl-cyclelayout/dwl-cyclelayout" "$S"/dwl-cyclelayout/{main,ipc}.c $(pkg-config --cflags --libs wayland-client)
 	put "$S/dwl-cyclelayout/dwl-cyclelayout" dwl-cyclelayout
-	make -C "$H"; put "$H/dwl-state" dwl-state; put "$H/iwd-wifi" iwd-wifi; put "$H/paste-key" paste-key
+	make -C "$H"; put "$H/dwl-state" dwl-state; put "$H/iwd-wifi" iwd-wifi; put "$H/paste-key" paste-key; put "$H/screen-power" screen-power
 	for p in battery_status cpu_usage gpu_usage ram_usage rec_procs; do
 		cc -O2 -o "$B/status/.new" "$B/status/$p.c" -lm; mv "$B/status/.new" "$B/status/$p"
 	done

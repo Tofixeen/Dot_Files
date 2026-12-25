@@ -1,4 +1,3 @@
-//@ pragma UseQApplication
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -20,7 +19,26 @@ ShellRoot {
     property string layout: "us"
     property bool online: true
     property string fullName: Quickshell.env("USER") || ""
+    property bool asked: false          // somebody is here: show the field
+    property bool woke: false           // the screen was off until a moment ago
     signal wrong()
+
+    function ask() { asked = true; rest.restart() }
+    Timer { id: rest; interval: 15000; onTriggered: if (root.text === "" && !root.busy) root.asked = false; else restart() }
+    function nextLayout() { Quickshell.execDetached(["pkill", "-USR1", "-x", "dwl"]) }
+    function refresh() { clock.enabled = false; clock.enabled = true; bat.running = true }   // after sleep the minute timer is late
+
+    // Nobody needs a lit lock screen: off after a minute, back with the first key or movement.
+    IdleMonitor {
+        timeout: 60; respectInhibitors: false
+        onIsIdleChanged: {
+            if (isIdle) { root.text = ""; root.asked = false }
+            else { root.woke = true; wokeT.restart(); root.refresh() }
+            Quickshell.execDetached([root.home + "/.local/bin/screen-power", isIdle ? "off" : "on"]);
+        }
+    }
+    Timer { id: wokeT; interval: 300; onTriggered: root.woke = false }
+    IpcHandler { target: "lock"; function refresh(): void { root.refresh() } }   // called by swayidle after sleep
 
     function enter() {
         if (busy || text === "") return;
