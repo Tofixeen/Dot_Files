@@ -1,0 +1,28 @@
+diff --git a/src/mainwindow.cc b/src/mainwindow.cc
+index c6ca964..54b6e3e 100644
+--- a/src/mainwindow.cc
++++ b/src/mainwindow.cc
+@@ -229,7 +229,15 @@ bool MainWindow::on_key_press_event(guint keyval, guint keycode, Gdk::ModifierTy
+     return false;
+ }
+ 
++static guint idle_source = 0;
++
+ MainWindow::~MainWindow() {
++    /* a queued update must not run on the deleted window */
++    if (idle_source) {
++        g_source_remove(idle_source);
++        idle_source = 0;
++    }
++
+     GKeyFile* config = g_key_file_new();
+     g_assert(config);
+ 
+@@ -1143,7 +1151,6 @@ done:
+     }
+ }
+ 
+-static guint idle_source = 0;
+ 
+ gboolean idle_cb(gpointer data) {
+     ((MainWindow*) data)->reallyUpdateDeviceVisibility();

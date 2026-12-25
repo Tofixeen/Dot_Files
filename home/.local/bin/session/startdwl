@@ -34,6 +34,9 @@ if pgrep -x dwl >/dev/null; then
     exit 1
 fi
 
+# The old session is gone: nothing may start against its display (autostart.sh sets the new one)
+systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY 2>/dev/null
+
 # Clean up stale locks or sockets
 rm -f /tmp/dwl-*.lock 2>/dev/null
 

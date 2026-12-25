@@ -59,6 +59,8 @@ for p in "$HOME"/.local/bin/*; do
 done
 
 dir .local/share/yt-fps
+# recipe of the pavucontrol build that does not crash when it is closed (until the fix is in a release)
+dir .local/share/pavucontrol-fix
 
 # Floorp look (the profile itself stays out)
 for p in "$HOME"/.floorp/*.dev-edition; do
@@ -90,13 +92,15 @@ sys common /etc/{doas.conf,environment,locale.conf,makepkg.conf,paru.conf,spotif
 	/etc/sysctl.d/{50-security,90-memory-optimization,99-bbr,99-hardening,99-responsiveness,99-splitlock}.conf \
 	/etc/systemd/{journald.conf,zram-generator.conf} /etc/systemd/zram-generator.d/zram.conf \
 	/etc/systemd/{journald,resolved,coredump}.conf.d/*.conf /etc/tmpfiles.d/{khugepaged-powersave,ksm,thp}.conf \
-	/etc/xdg/reflector/reflector.conf /etc/zsh/zshenv
+	/etc/xdg/reflector/reflector.conf /etc/zsh/zshenv \
+	/etc/udev/rules.d/70-xppen-plugged.rules   # starts OpenTabletDriver (its part in home/ needs this one)
 sys t480 /etc/{tlp,throttled,thinkfan}.conf /etc/tlp.d/01-power.conf /etc/lact/config.yaml \
 	/etc/X11/xorg.conf /etc/X11/xorg.conf.d/20-intel.conf \
 	/etc/systemd/system/{deep-idle,rapl-cap,powertop,powertop-autotune}.service \
 	/etc/systemd/system/deep-idle.service.d/hibernate.conf /etc/udev/rules.d/*.rules \
 	/etc/modprobe.d/{audio-powersave,bbswitch,blacklist,cpufreq_stats,i915,iwlwifi_powersave,msr,nobluetooth,t480-extreme-blacklist,thinkfan}.conf \
 	/etc/sysctl.d/99-zen-t480.conf /usr/local/bin/{deep-idle,rapl-cap,power-saver,charge-mode}
+rm -f "$R/system/t480/etc/udev/rules.d/70-xppen-plugged.rules"   # is in common/
 # boot, disks, snapshots, a few services: to read, never installed. This goes to a public repo, so ids of
 # disks and of this machine are masked and the line with the disk key is emptied. Never add the key itself.
 mask() { sed -E 's/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/UUID/g; s/UUID=[0-9A-F]{4}-[0-9A-F]{4}/UUID=UUID/g; s/\b[0-9a-f]{32}\b/MACHINE-ID/g'; }

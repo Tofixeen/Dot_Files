@@ -491,6 +491,8 @@ static void locksession(struct wl_listener *listener, void *data);
 static void mapnotify(struct wl_listener *listener, void *data);
 static void maximizenotify(struct wl_listener *listener, void *data);
 static void monocle(Monitor *m);
+static void spiral(Monitor *m);
+static void dwindle(Monitor *m);
 static void motionabsolute(struct wl_listener *listener, void *data);
 static char **monoff(struct wlr_output *wlr_output);
 static void motionnotify(uint32_t time, struct wlr_input_device *device, double sx,
@@ -913,6 +915,7 @@ static int titletop(Client *c);
 #include "title.h"
 #include "space.h"
 #include "pertag.h"
+#include "fibonacci.h"
 #include "genie.h"
 #include "dock.h"
 #include "edge.h"

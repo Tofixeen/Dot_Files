@@ -151,6 +151,8 @@ static const Layout layouts[] = {
     {"[]=", tile},
     {"><>", NULL}, /* no layout function means floating behavior */
     {"[M]", monocle},
+    {"[@]", spiral},   /* fibonacci.h */
+    {"[\\]", dwindle}, /* fibonacci.h */
 };
 /* the layout each tag starts with, e.g. [0] = &layouts[1] makes tag 1 floating;
  * tags that are not listed start with the one of the monitor rule below */

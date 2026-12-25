@@ -1,0 +1,2 @@
+# XP-Pen tablet plugged in: start OpenTabletDriver of the user; unplugged: it stops (BindsTo in its drop-in)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="28bd", TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/xppentablet", ENV{SYSTEMD_USER_WANTS}+="opentabletdriver.service"

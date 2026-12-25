@@ -25,12 +25,9 @@ loader/loader.conf.bak
 loader/random-seed
 MACHINE-ID/
 MACHINE-ID/limine_history/
-MACHINE-ID/linux/
 MACHINE-ID/linux-cachyos-lts/
 MACHINE-ID/linux-cachyos-lts/initramfs
 MACHINE-ID/linux-cachyos-lts/vmlinuz
-MACHINE-ID/linux/initramfs
-MACHINE-ID/linux/vmlinuz
 MACHINE-ID/linux-zen/
 MACHINE-ID/linux-zen/initramfs
 MACHINE-ID/linux-zen/vmlinuz

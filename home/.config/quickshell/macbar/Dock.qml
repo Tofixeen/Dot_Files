@@ -14,6 +14,12 @@ import Qt.labs.folderlistmodel
 PanelWindow {
     id: dock
     property var shell
+    // When the display goes off (idle) its surface is gone for good: open a new one when a display is back.
+    // Only a real display has a size and a name; Qt puts a nameless placeholder in between.
+    readonly property var display: Quickshell.screens.find(d => d.name !== "" && d.width > 0) ?? null
+    visible: false
+    onDisplayChanged: { visible = false; if (display) backT.restart() }
+    Timer { id: backT; interval: 150; running: true; onTriggered: if (dock.display) { dock.screen = dock.display; dock.visible = true; hideT.restart(); places.restart() } }
     readonly property var s: shell
 
     // ---------- settings ----------

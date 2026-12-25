@@ -89,8 +89,7 @@ This repo is a **copy** of those files:
 | `Alt+N` / `Alt+Shift+N` | Minimise / bring the last one back |
 | `F11` | Full screen, on its own desktop |
 | `Alt+Shift+Space` | Floating on / off |
-| `Alt+T` / `Alt+F` / `Alt+M` | Layout: tiled / floating / one window at a time |
-| `Alt+Space` | Back to the previous layout |
+| `Alt+Space` | Back to the previous layout. To choose one: View menu of the bar (Tile, Floating, Monocle, Spiral, Dwindle) |
 | `Alt+B` | Show / hide the menu bar |
 | `Alt+Shift+Q` | Quit dwl (log out) |
 
@@ -272,7 +271,7 @@ static const char *gimpcmd[] = {"gimp", NULL};                /* with the other 
 | `xkb_rules` | Keyboard languages (also set in `startdwl`) |
 | `repeat_rate`, `repeat_delay` | Key repeat |
 
-The rest of the code: `dwl.c` main part, `title.h` title bar, `genie.h` minimise effect, `mission.h` Mission Control and gestures, `space.h` full screen, `edge.h` resizing, `dock.h` link to the Dock, `panelcolor.h` screen colours and Night Shift. Each file explains itself at the top.
+The rest of the code: `dwl.c` main part, `title.h` title bar, `genie.h` minimise effect, `mission.h` Mission Control and gestures, `space.h` full screen, `edge.h` resizing, `fibonacci.h` Spiral and Dwindle layouts, `dock.h` link to the Dock, `panelcolor.h` screen colours and Night Shift. Each file explains itself at the top.
 
 ### Menu bar, Dock, Spotlight (Quickshell)
 

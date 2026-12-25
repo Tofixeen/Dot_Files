@@ -1,4 +1,3 @@
-acpi_call
 adriconf
 adw-gtk-theme
 aerc
@@ -119,7 +118,6 @@ libvirt
 limine
 limine-mkinitcpio-hook
 limine-snapper-sync
-linux
 linux-cachyos-lts
 linux-cachyos-lts-headers
 linux-firmware
