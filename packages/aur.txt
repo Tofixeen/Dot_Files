@@ -20,6 +20,7 @@ serein-bin
 simplenote-electron-bin
 sioyek-appimage
 slack-desktop-wayland
+spotx-git
 thinkfan
 ts_query_ls-bin
 ttf-cairo

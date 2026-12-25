@@ -162,9 +162,9 @@ static const Layout *const taglayouts[TAGCOUNT] = {
     [0] = NULL,
 };
 
-/* monitors */
+/* monitors; &layouts[1]: every tag starts with spiral */
 static const MonitorRule monrules[] = {
-    {NULL, 0.50f, 1, 1, &layouts[0], WL_OUTPUT_TRANSFORM_NORMAL, -1, -1},
+    {NULL, 0.50f, 1, 1, &layouts[1], WL_OUTPUT_TRANSFORM_NORMAL, -1, -1},
 };
 
 /* keyboard */

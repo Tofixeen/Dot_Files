@@ -127,7 +127,15 @@ ShellRoot {
 
     // Focus: notifications go to the Notification Center without a banner, urgent ones still show
     property bool focusOn: false
-    function setFocus(on) { focusOn = on }
+    property double focusUntil: 0      // 0 = until it is turned off
+    function setFocus(on) { focusOn = on; focusUntil = 0; saveFocus() }
+    function focusFor(min) { focusOn = true; focusUntil = Date.now() + min * 60000; saveFocus() }
+    function saveFocus() { focusF.setText(focusOn ? String(focusUntil) : "off"); focusT.arm() }
+    FileView { id: focusF; path: root.stateDir + "focus"; printErrors: false; blockLoading: true   // survives a reload of the bar
+        onLoaded: { const t = text().trim(); if (t === "" || t === "off") return; const u = +t || 0; if (u > 0 && u <= Date.now()) return; root.focusUntil = u; root.focusOn = true; focusT.arm() } }
+    Timer { id: focusT   // looks again after sleep: a timer stands still while the laptop sleeps
+        function arm() { stop(); if (root.focusOn && root.focusUntil > 0) { interval = Math.max(500, Math.min(600000, root.focusUntil - Date.now())); start() } }
+        onTriggered: if (Date.now() >= root.focusUntil) root.setFocus(false); else arm() }
 
     // Super+B (via scripts/bar-toggle) and anything else: qs -c macbar ipc call bar toggle
     IpcHandler {

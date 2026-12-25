@@ -1,0 +1,11 @@
+#!/bin/sh
+# Apps that use much energy now, for the battery menu: "percent name" lines, 100 = one CPU core.
+# All processes of an app count together (Floorp has a dozen); the desktop itself is left out.
+top -b -n 2 -d 1 -o %CPU -u "$(id -u)" -w 200 | awk '/^top/ { n++ } n == 2 && $1 ~ /^[0-9]+$/ && $9 >= 1 { print $1, $9 }' |
+while read -r pid cpu; do
+	exe=$(readlink "/proc/$pid/exe") || continue
+	exe=${exe% (deleted)}; name=${exe##*/}
+	case $name in [0-9]*) read -r name < "/proc/$pid/comm" || continue ;; esac   # program file named after its version
+	printf '%s %s\n' "$cpu" "$name"
+done | awk '$2 !~ /^(dwl|qs|quickshell|top|Xwayland|pipewire|pipewire-pulse|wireplumber)$/ { c = $1; $1 = ""; s[substr($0, 2)] += c }
+	END { for (n in s) if (s[n] >= 12) printf "%d %s\n", s[n], n }' | sort -rn | head -4

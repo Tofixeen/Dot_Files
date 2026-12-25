@@ -33,11 +33,11 @@ PanelWindow {
     }
     function term(title, cmd) { s.run("setsid -f st -T '" + title + "' -e bash -c \"" + cmd + "; echo; read -rsn1 -p 'press any key to close'\"") }
     function appName(a) {
-        const names = { "st-256color": "Terminal", "st": "Terminal", "org.pwmt.zathura": "Zathura", "foot": "Terminal", "org.gnome.Nautilus": "Files", "code-oss": "Code" };
+        const names = { "st-256color": "Terminal", "st": "Terminal", "spterm": "Terminal", "spfm": "Files", "org.pwmt.zathura": "Zathura", "foot": "Terminal", "org.gnome.Nautilus": "Files", "code-oss": "Code" };
         if (!a) return "Finder";
         if (names[a]) return names[a];
         const e = DesktopEntries.heuristicLookup(a);   // the name the app gives itself
-        if (e && e.name && e.name.length < 26) return e.name;
+        if (e && e.name && e.name.length < 26) return e.name.replace(/ \(Launcher\)$/, "");
         const n = a.split(".").pop().replace(/-256color$/, "");
         return n.charAt(0).toUpperCase() + n.slice(1);
     }
@@ -81,6 +81,15 @@ PanelWindow {
     Binding { target: Theme; property: "sh"; value: bar.screen.height }
     readonly property int curTag: { for (let i = 0; i < dwl.tags.length; i++) if (dwl.tags[i].s === 1) return i; return 0 }
 
+    // windows of the app in front, and all others (the Dock knows which window belongs to which app)
+    readonly property var appWins: dwl.appid === "" ? [] : s.dock_.wins[s.dock_.keyOf(dwl.appid)] ?? []
+    readonly property var allWins: ToplevelManager.toplevels.values.filter(t => t.appId && t.appId !== "barpop")
+    readonly property var pads: ["spterm", "spfm", "org.keepassxc.KeePassXC"]   // put-away scratchpads are not "hidden windows"
+    readonly property var hiddenWins: allWins.filter(t => t.minimized && !pads.includes(t.appId))
+    readonly property var otherWins: allWins.filter(t => !t.minimized && t.screens.length > 0 && !appWins.includes(t))
+    function hide(list) { for (const t of list) if (!t.minimized) t.minimized = true }
+    function winRow(t) { return { text: short(t.title || appName(t.appId)), check: t.activated, right: t.minimized ? "◆" : "", action: () => t.activate() } }
+
     // ---------- menus ----------
     property string active: ""
     property string confirm: ""          // Force Quit waits for a second click
@@ -93,6 +102,9 @@ PanelWindow {
     Process { id: recentProc
         command: ["sh", "-c", "grep -o 'href=\"file://[^\"]*\"' \"$HOME/.local/share/recently-used.xbel\" 2>/dev/null | sed 's/^href=\"file:\\/\\///; s/\"$//' | tac | awk '!seen[$0]++' | head -12"]
         stdout: StdioCollector { onStreamFinished: bar.recent = text.split("\n").filter(l => l).map(l => { try { return decodeURIComponent(l) } catch (e) { return l } }) } }
+    property var hungry: null            // battery menu: apps that use much energy now, null = still measuring
+    Process { id: hungryProc; command: [bar.s.st + "energy_apps"]
+        stdout: StdioCollector { onStreamFinished: bar.hungry = text.split("\n").filter(l => l).map(l => { const i = l.indexOf(" "); return { pct: +l.slice(0, i), name: l.slice(i + 1) } }) } }
     Process { id: procsProc
         command: ["sh", "-c", "ps -u \"$USER\" -o pid=,rss=,comm= --sort=-rss | awk '$2 > 20000 && $3 !~ /^(dwl|Xwayland|qs|quickshell|pipewire|wireplumber|pipewire-pulse|systemd|dbus-.*|sh|bash|zsh)$/' | head -10"]
         stdout: StdioCollector { onStreamFinished: bar.procs = text.split("\n").filter(l => l.trim()).map(l => { const f = l.trim().split(/\s+/); return { pid: f[0], mb: Math.round(f[1] / 1024), name: f.slice(2).join(" ") } }) } }
@@ -163,6 +175,7 @@ PanelWindow {
         if (name === "bookmarks") marksProc.running = true;
         if (name === "profiles") profF.reload();
         if (["power", "battery", "system"].includes(name)) pwProc.running = true;
+        if (name === "battery") { hungry = null; hungryProc.running = true }
         if (name === "display") s.light_.refresh();
         if (name === "system" || name === "file") recentProc.running = true;
         if (name === "system") { procsProc.running = true; if (Date.now() - updAt > 30 * 60000 && !updProc.running) updProc.running = true }
@@ -179,7 +192,7 @@ PanelWindow {
     function refreshLists() { recentProc.running = true; procsProc.running = true; pwProc.running = true }   // for Spotlight
     Connections { target: s; function onCcOpenChanged() { if (!s.ccOpen && !bar.ccSwitch && bar.active === "cc") bar.active = "" } }
     readonly property var order: { const o = ["system", "app", "file", "edit", "format", "view", "history", "bookmarks", "profiles", "tab"].concat(extraTitles.map(x => "x:" + x),
-        ["go", "window", "help", "inkpane", "cpu", "temp", "ram", "gpu", "rec", "mic", "play", "sound", "bt", "battery", "wifi", "kb", "cc"]); return o }
+        ["go", "window", "help", "inkpane", "cpu", "temp", "ram", "gpu", "rec", "mic", "focus", "play", "sound", "bt", "battery", "wifi", "kb", "cc"]); return o }
     function stepMenu(dir) {   // Left/Right arrows walk the menu titles, like macOS
         let i = order.indexOf(active);
         for (let k = 0; k < order.length; k++) {
@@ -196,6 +209,13 @@ PanelWindow {
         const rows = fixedItems(name);
         if (name === "go" && menusOf.folders) return folderRows().concat([{ sep: true }], rows);
         return ["file", "edit", "view", "go"].includes(name) ? withApp(name, rows) : rows;
+    }
+    function inputRows() {   // microphones, for the Sound and Microphone menus
+        const def = Pipewire.defaultAudioSource, a = [{ sep: true }, { header: "Input" }];
+        for (const n of Pipewire.nodes.values)
+            if (n.audio && !n.isSink && !n.isStream) a.push({ text: n.description || n.nickname || n.name, check: def && n.id === def.id, action: () => Pipewire.preferredDefaultAudioSource = n });
+        if (a.length === 2) a.push({ info: "No input devices" });
+        return a;
     }
     function folderRows() {
         const h = Quickshell.env("HOME"), f = (t, g, p) => ({ text: t, glyph: g, action: () => Quickshell.execDetached(["nautilus", "--new-window", p]) });
@@ -237,7 +257,7 @@ PanelWindow {
             ask("Restart"),
             ask("Shut Down"),
             { sep: true },
-            { text: "Lock Screen", right: "", action: () => S.run(S.sc + "lock.sh") },
+            { text: "Lock Screen", right: "⌘L", action: () => S.run(S.sc + "lock.sh") },
             ask("Log Out"),
         ];
         case "app": {
@@ -250,10 +270,14 @@ PanelWindow {
                 { text: D.fullscreen ? "Exit Full Screen" : "Enter Full Screen", right: "F11", disabled: !has, action: () => key([], "F11") },
                 { text: "Make Master", right: "⌥↩", disabled: !has, action: () => key(["alt"], "Return") },
                 { sep: true },
-                { text: "Hide " + n, right: "⌥N", disabled: !has, action: () => key(["alt"], "n") },
-                { text: "Show Hidden Window", right: "⌥⇧N", action: () => key(["alt", "shift"], "n") },
+                { text: "Hide " + n, right: appWins.length > 1 ? "" : "⌥N", disabled: !has, action: () => hide(appWins) },
+                { text: "Hide Others", disabled: !otherWins.length, action: () => hide(otherWins) },
+                { text: "Show All", disabled: !hiddenWins.length, action: () => { for (const t of hiddenWins) t.minimized = false } },
                 { sep: true },
-                { text: "Quit " + n, right: "⌥⇧C", disabled: !has, action: () => key(["alt", "shift"], "c") },
+                // more than one window: asks for a second click, a terminal may be busy
+                { text: confirm === "quit" ? "Click Again to Close " + appWins.length + " Windows" : "Quit " + n, right: appWins.length > 1 ? "" : "⌥⇧C", disabled: !has,
+                  danger: confirm === "quit", keep: appWins.length > 1 && confirm !== "quit",
+                  action: () => { if (appWins.length > 1 && confirm !== "quit") confirm = "quit"; else for (const t of appWins.slice()) t.close() } },
             ];
         }
         case "file": return [
@@ -408,15 +432,17 @@ PanelWindow {
                            action: () => D.send("clienttag " + (1 << i)) });
             sub.push({ sep: true }, { text: "All Desktops", right: "⌥⇧0", action: () => D.send("clienttag " + ((1 << D.tags.length) - 1)) });
             a.push({ text: "Move to Desktop", disabled: D.appid === "", sub: sub });
+            const open = allWins.filter(t => !t.minimized), away = hiddenWins;   // every open window, as on a Mac
+            if (open.length + away.length) a.push({ sep: true }, ...open.concat(away).slice(0, 14).map(winRow));
             return a;
         }
         case "view": return [
             { header: "Layout" },
+            { text: "Spiral", glyph: "\u{F0574}", check: D.symbol.startsWith("[@]"), action: () => D.send("layout [@]") },
+            { text: "Dwindle", glyph: "\u{F0E6B}", check: D.symbol.startsWith("[\\]"), action: () => D.send("layout [\\]") },
             { text: "Tile", glyph: "\u{F0570}", check: D.symbol.startsWith("[]="), action: () => D.send("layout []=") },
             { text: "Floating", glyph: "\u{F05AF}", check: D.symbol.startsWith("><>"), action: () => D.send("layout ><>") },
             { text: "Monocle", glyph: "\u{F0293}", check: D.symbol.startsWith("[M]"), action: () => D.send("layout [M]") },
-            { text: "Spiral", glyph: "\u{F0574}", check: D.symbol.startsWith("[@]"), action: () => D.send("layout [@]") },
-            { text: "Dwindle", glyph: "\u{F0E6B}", check: D.symbol.startsWith("[\\]"), action: () => D.send("layout [\\]") },
             { sep: true },
             { text: "Next Layout", action: () => S.run(S.home + "/.local/bin/dwl-cyclelayout") },
             { text: "Previous Layout", action: () => S.run(S.home + "/.local/bin/dwl-cyclelayout -p") },
@@ -482,6 +508,9 @@ PanelWindow {
             { sep: true },
             { info: Theme.pango(S.mic_.tip) },
             { sep: true },
+            { switchRow: "Microphone", plain: true, on: !micMuted, action: () => S.run("pactl set-source-mute @DEFAULT_SOURCE@ toggle") },
+            ...inputRows(),
+            { sep: true },
             { text: "Input Settings…", action: () => S.run("pavucontrol -t 4") },
         ];
         case "display": return [
@@ -506,10 +535,19 @@ PanelWindow {
                 if (n.isSink && !n.isStream && n.audio)
                     a.push({ text: n.description || n.nickname || n.name, check: def && n.id === def.id,
                              action: () => Pipewire.preferredDefaultAudioSink = n });
+            a.push(...inputRows());
             a.push({ sep: true }, { info: Theme.pango((S.vol_.tip.split("\n").find(l => l.startsWith("Playing")) || "")) },
                    { sep: true }, { text: "Sound Settings…", action: () => S.run("pavucontrol") });
             return a;
         }
+        case "focus": return [
+            { switchRow: "Focus", on: S.focusOn, action: () => S.setFocus(!S.focusOn) },
+            { info: !S.focusOn ? "Hides notifications. They wait in the Notification Center." : S.focusUntil > 0 ? "On until " + Qt.formatDateTime(new Date(S.focusUntil), "ddd h:mm AP") : "On until you turn it off" },
+            { sep: true },
+            { text: "For 1 Hour", action: () => S.focusFor(60) },
+            { text: "For 3 Hours", action: () => S.focusFor(180) },
+            { text: "Until Tomorrow Morning", action: () => { const d = new Date(); if (d.getHours() >= 7) d.setDate(d.getDate() + 1); d.setHours(7, 0, 0, 0); S.focusFor((d - Date.now()) / 60000) } },
+        ];
         case "kb": return [
             { header: "Input Source" },
             { text: "U.S.", glyph: "\u{F030C}", check: kbText === "us", action: () => { if (kbText !== "us") S.run(S.sc + "toggle-layout.sh") } },
@@ -558,6 +596,9 @@ PanelWindow {
                 const m = l.match(/^(BAT\d)\s*\((\w+)\):\s*(\d+%)\s*\[(.*)\]/);
                 a.push(m ? { text: m[2] + " (" + m[1] + ")", right: m[3] + "  ·  " + m[4] } : { info: l });
             }
+            if (!charging) a.push({ sep: true }, { header: "Using Significant Energy" },
+                ...(!hungry ? [{ info: "Measuring…" }] : !hungry.length ? [{ info: "No Apps Using Significant Energy" }]
+                    : hungry.map(h => ({ text: appName(h.name), right: h.pct + "% CPU", action: () => S.run("st -e btop") }))));
             a.push({ sep: true },
                    { text: "Open Powertop Monitor", action: () => S.run("st -e doas powertop") },
                    { text: "Power Status (TLP)", action: () => term("TLP status", "doas tlp-stat -s -b -p | less -R") },
@@ -619,7 +660,7 @@ PanelWindow {
     // what Low Power does here, in the state it is in now (limits: /usr/local/bin/rapl-cap, /etc/tlp.d/01-power.conf)
     readonly property string powerText: pw.saver && pw.mode === "ac" ? "Waiting: it has no effect on the power adapter and starts when you unplug."
         : pw.mode === "saver" && !pw.saver ? "On by itself, because the battery is at 30% or less."
-        : "Longer battery life, slower computer: half the CPU threads (4 of 8), a lower CPU limit (1.4 GHz) and slower graphics."
+        : "Longer battery life, slower computer: half the CPU threads (4 of 8), slower graphics, and apps draw 30 times a second instead of 60."
     function refreshPower() { pwProc.running = true }
     Process { id: pwProc; command: [bar.mb + "power-state.sh"]
         stdout: StdioCollector { onStreamFinished: { try { bar.pw = JSON.parse(text) } catch (e) {} } } }
@@ -778,8 +819,9 @@ PanelWindow {
             bar: bar; visible: s.missionOn; tip: "Mission Control"; onLeft: () => { bar.closeMenu(); bar.sendKeys(["logo"], "Up") }
             Tile { glyph: "\u{F05B2}"; on: bar.windowsHere > 1 }
         }
-        BarItem { bar: bar; glyph: "\u{F0F65}"; glyphSize: 15; tint: s.focusOn ? "#a79bff" : Theme.fg
-                  tip: s.focusOn ? "Focus is on: notifications are hidden\nClick to turn it off" : "Focus\nClick to hide notifications"; onLeft: () => s.setFocus(!s.focusOn) }
+        BarItem { bar: bar; menu: "focus"; direct: true   // click: on/off, right click: for how long
+                  glyph: "\u{F0F65}"; glyphSize: 15; tint: s.focusOn ? "#a79bff" : Theme.fg
+                  tip: s.focusOn ? "Focus is on: notifications are hidden\nClick to turn it off, right click for a time" : "Focus\nClick to hide notifications, right click for a time"; onLeft: () => s.setFocus(!s.focusOn) }
         BarItem { bar: bar; menu: "play"; glyph: bar.player?.isPlaying ? "\u{F03E6}" : "\u{F040D}"; glyphSize: 16
                   onMiddle: () => bar.player?.togglePlaying() }
         BarItem { bar: bar; menu: "sound"; glyph: bar.volGlyph; glyphSize: 16
