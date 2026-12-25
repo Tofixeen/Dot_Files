@@ -163,7 +163,7 @@ This repo is a **copy** of those files:
 
 | Keys | Action |
 |---|---|
-| `Print` / `Shift+Print` / `Super+Shift+W` | Screenshot of an area / the screen / the window |
+| `Print` / `Shift+Print` / `Ctrl+Shift+Print` | Screenshot of an area / the screen / the window |
 | `Super+R` | Record a part of the screen; again to stop |
 | `Super+I` | Pick a colour, its code is copied |
 | `Super+F5` / `Super+F6` / `Super+F7` | Draw on the screen (Inkpane): on or off / back to drawing / close and clear |

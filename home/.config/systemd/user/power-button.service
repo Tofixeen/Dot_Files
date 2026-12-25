@@ -1,0 +1,11 @@
+[Unit]
+Description=Power button: short press sleeps, holding asks (or turns off)
+
+[Service]
+ExecStart=/usr/bin/systemd-inhibit --what=handle-power-key --who=power-button --why="Handled by ~/.local/bin/power-button" --mode=block %h/.local/bin/power-button run
+ExecStop=%h/.local/bin/power-button stop
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -47,7 +47,7 @@ ShellRoot {
     property alias notes_: notes
     property alias wifiNet_: wifiNet
     // How bright is the screen behind the next panel? Asked when the pointer comes near, so the answer is there before the click.
-    readonly property bool panelOpen: ccOpen || widgetsOpen || spotOpen || appsOpen || menuOpen || auth.visible
+    readonly property bool panelOpen: ccOpen || widgetsOpen || spotOpen || appsOpen || menuOpen || auth.visible || powerAsk.visible
     property bool menuOpen: false
     Binding { target: Theme; property: "held"; value: root.panelOpen }
     property real lookedAt: 0
@@ -65,6 +65,8 @@ ShellRoot {
     Process { running: true; command: ["mkdir", "-p", root.stateDir] }
     function spotlight(mode) { if (mode === "apps") { after(() => appsOpen = true); return } if (spotOpen) openSpot(mode); else after(() => openSpot(mode)) }
     function openSpot(mode) { spotMode = mode; spotOpen = true }
+    // "" = ask what to do, or "Restart", "Shut Down", "Log Out" = ask if that is really wanted
+    function askPower(what) { ccOpen = widgetsOpen = spotOpen = appsOpen = false; after(() => powerAsk.ask(what)) }
     function run(cmd) { Quickshell.execDetached(["sh", "-c", cmd]) }
 
     // --- data (all event-driven or slow intervals, like the old waybar config) ---
@@ -140,6 +142,7 @@ ShellRoot {
             if (mode === "apps") { if (root.appsOpen) root.appsOpen = false; else root.spotlight(mode); return }
             const m = ["files", "actions", "clip", "emoji"].includes(mode) ? mode : "";
             if (root.spotOpen && root.spotMode === m) root.spotOpen = false; else root.spotlight(m) }
+        function power(): void { root.askPower("") }   // power button held
         function menu(name: string): void { root.after(() => { root.menuRequest = name; root.menuRequest = "" }) }
     }
 
@@ -150,6 +153,7 @@ ShellRoot {
     Dock { id: dock; shell: root }   // on the main screen
     Notifications { id: notes; s: root }
     AuthDialog { id: auth; screen: Quickshell.screens[0] }
+    PowerDialog { id: powerAsk; screen: Quickshell.screens[0]; shell: root }
     Wifi { id: wifiNet; dialog: auth; s: root }
     PolkitAgent {   // programs that need the administrator password ask here
         id: polkit

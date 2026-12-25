@@ -83,7 +83,7 @@ PanelWindow {
 
     // ---------- menus ----------
     property string active: ""
-    property string confirm: ""          // "Shut Down" etc. waits for a second click
+    property string confirm: ""          // Force Quit waits for a second click
     onActiveChanged: s.menuOpen = active !== "" && active !== "cc"
     property var btData: ({ on: s.bt_.cls !== "off", devices: [] })
     property var recent: []              // recently used files (~/.local/share/recently-used.xbel)
@@ -189,8 +189,7 @@ PanelWindow {
         }
     }
     function toggleMenu(name, item) { if (active === name) { if (name === "cc") s.ccOpen = false; else bar.pop.visible = false } else openMenu(name, item) }
-    function ask(what, act) { return { text: confirm === what ? "Click again to " + what : what + "…", danger: confirm === what, keep: confirm !== what,
-                                       action: () => { if (bar.pop.fresh()) return; if (confirm === what) act(); else confirm = what } } }
+    function ask(what) { return { text: what + "…", action: () => s.askPower(what) } }   // PowerDialog.qml asks again
 
     function items(name) {
         if (name.startsWith("x:")) return rowsOf((menusOf.titles || {})[name.slice(2)]);
@@ -235,12 +234,11 @@ PanelWindow {
                 { text: "View rapl-cap Script", action: () => term("rapl-cap script", "less /usr/local/bin/rapl-cap") } ] },
             { sep: true },
             { text: "Sleep", action: () => S.run("systemctl suspend") },
-            { text: "Hibernate", disabled: !pw.hibernate, right: pw.hibernate ? "" : "needs disk swap", action: () => S.run("systemctl hibernate") },
-            ask("Restart", () => S.run("systemctl reboot")),
-            ask("Shut Down", () => S.run("systemctl poweroff")),
+            ask("Restart"),
+            ask("Shut Down"),
             { sep: true },
             { text: "Lock Screen", right: "", action: () => S.run(S.sc + "lock.sh") },
-            ask("Log Out", () => S.run("pkill -x dwl")),
+            ask("Log Out"),
         ];
         case "app": {
             const n = appName(D.appid), has = D.appid !== "";
@@ -542,11 +540,10 @@ PanelWindow {
                 { sep: true },
                 { text: "Lock Screen", action: () => S.run(S.sc + "lock.sh") },
                 { text: "Sleep", action: () => S.run("systemctl suspend") },
-                { text: "Hibernate", disabled: !pw.hibernate, right: pw.hibernate ? "" : "needs disk swap", action: () => S.run("systemctl hibernate") },
                 { sep: true },
-                ask("Restart", () => S.run("systemctl reboot")),
-                ask("Shut Down", () => S.run("systemctl poweroff")),
-                ask("Log Out", () => S.run("pkill -x dwl")),
+                ask("Restart"),
+                ask("Shut Down"),
+                ask("Log Out"),
             ];
         }
         case "battery": {
@@ -566,7 +563,6 @@ PanelWindow {
                    { text: "Power Status (TLP)", action: () => term("TLP status", "doas tlp-stat -s -b -p | less -R") },
                    { sep: true },
                    { text: "Sleep", action: () => S.run("systemctl suspend") },
-                   { text: "Hibernate", disabled: !pw.hibernate, right: pw.hibernate ? "" : "needs disk swap", action: () => S.run("systemctl hibernate") },
                    { sep: true },
                    { switchRow: "Low Power Mode", plain: true, on: pw.saver, action: () => setSaver(!pw.saver) },
                    { info: powerText },

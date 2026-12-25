@@ -424,7 +424,7 @@ static const Key keys[] = {
     /* Screenshots */
     {0, XKB_KEY_Print, spawn, {.v = screenshot_sel}},
     {WLR_MODIFIER_SHIFT, XKB_KEY_Print, spawn, {.v = screenshot_full}},
-    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_w, spawn, {.v = screenshot_win}},
+    {WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT, XKB_KEY_Print, spawn, {.v = screenshot_win}},
 
     /* Media / Hardware Keys */
     {0, XKB_KEY_XF86AudioRaiseVolume, spawn, {.v = volup}},

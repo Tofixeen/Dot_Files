@@ -1,0 +1,80 @@
+#!/bin/sh
+# What the power button does. A short press always sleeps; holding it is up to the mode:
+#   power-button           switch between the two modes
+#   power-button menu      hold = ask: Sleep, Restart, Shut Down, Log Out
+#   power-button off       hold = turn off
+#   power-button status    show the mode and the last presses
+# "run" is the part that listens (user service power-button.service). While it runs, logind leaves the
+# button alone; if it stops, logind takes over and a press just sleeps (/etc/systemd/logind.conf.d).
+# Holding for about 4 s or more still cuts the power: the hardware does that, no program can change it.
+self=$HOME/.local/bin/power-button
+conf=$HOME/.config/power-button
+mode=$(cat "$conf" 2>/dev/null); [ "$mode" = off ] || mode=menu
+
+set_mode() {
+	echo "$1" >"$conf"
+	systemctl --user restart power-button.service || exit 1
+	[ "$1" = menu ] && t="Hold: menu (Sleep, Restart, Shut Down, Log Out)" || t="Hold: turn off"
+	echo "Short press: sleep. $t."
+	notify-send -a "Power Button" "Power Button" "Short press: sleep. $t." 2>/dev/null
+	return 0
+}
+
+# As root: wait for one press, then say "short" or "hold". The button reports press and release together,
+# so whether it is still down is read from the chipset (PMC, register A0h, bit 9: 0 = pressed).
+wait_press() {
+	for e in /sys/class/input/event*; do
+		[ "$(cat "$e/device/phys")" = LNXPWRBN/button/input0 ] && dev=/dev/input/${e##*/}
+	done
+	[ -n "$dev" ] || { echo "no power button found" >&2; exit 1; }
+	pmc=/sys/bus/pci/devices/0000:00:1f.2/config
+	down() { b=$(od -An -tu1 -j161 -N1 "$pmc") && [ $((b & 2)) -eq 0 ]; }
+	dd if="$dev" of=/dev/null bs=24 count=1 2>/dev/null &
+	p=$!; trap 'kill $p; exit 1' TERM       # the service cannot stop a root process by itself: see "stop"
+	wait $p || exit 1
+	trap - TERM
+	i=0
+	while down; do
+		i=$((i + 1)); [ $i -ge "$1" ] && { echo hold; exit 0; }
+		sleep 0.1
+	done
+	echo short
+}
+
+locked() { pgrep -f '^qs .*-c maclock' >/dev/null || pgrep -x swaylock >/dev/null; }
+
+# The press that wakes the laptop must not send it back to sleep
+just_woke() {
+	[ "$(systemctl show -P ActiveState systemd-suspend.service)" = activating ] && return 0
+	w=$(systemctl show -P InactiveEnterTimestamp --timestamp=unix systemd-suspend.service); w=${w#@}
+	[ -n "$w" ] && [ $(($(date +%s) - w)) -lt 3 ]
+}
+
+listen() {
+	[ "$mode" = menu ] && ticks=7 || ticks=15       # tenths of a second until it counts as holding
+	while :; do
+		kind=$(doas "$self" wait-press $ticks) || exit 1
+		echo "$kind press"
+		just_woke && { echo "ignored: only just woken"; continue; }
+		case $kind-$mode in
+		short-*) systemctl suspend ;;
+		hold-off) systemctl poweroff ;;
+		hold-menu)
+			if locked; then echo "ignored: the screen is locked"
+			else qs -c macbar ipc --any-display call bar power || "$HOME/.local/bin/dmenu-power.sh"; fi ;;
+		esac
+		sleep 1
+	done
+}
+
+case $1 in
+"") [ "$mode" = menu ] && set_mode off || set_mode menu ;;
+menu | off) set_mode "$1" ;;
+status)
+	echo "Short press: sleep. Hold: $mode. Listener: $(systemctl --user is-active power-button.service)"
+	journalctl --user -u power-button.service -n 8 -o short --no-pager ;;
+run) listen ;;
+stop) doas pkill -TERM -f 'power-button wait-pres[s]'; exit 0 ;;      # for the service
+wait-press) wait_press "$2" ;;
+*) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac
