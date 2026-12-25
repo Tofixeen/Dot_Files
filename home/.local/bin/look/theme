@@ -11,7 +11,9 @@ mkdir -p "$T"
 
 # Most vivid common hue -> accent, plus greys lightly tinted with it.
 # Colourless pictures get neutral greys and the macOS blue.
-vars=$(magick -define jpeg:size=384x384 "$img[0]" -alpha off -sample '96x96!' -colorspace sRGB -depth 8 \
+# The colours of each picture are kept, until the picture or this script changes
+VC=$HOME/.cache/walls/$(printf '%s %s' "$img" "$(stat -Lc %Y "$img" "$0" | tr '\n' ' ')" | md5sum | cut -c1-32).vars
+vars=$(cat "$VC" 2>/dev/null || magick -define jpeg:size=384x384 "$img[0]" -alpha off -sample '96x96!' -colorspace sRGB -depth 8 \
 	-colors 24 -format %c histogram:info:- | awk '
 function hue(r,g,b, x,n,d,h) {
 	x=r>g?r:g; x=x>b?x:b; n=r<g?r:g; n=n<b?n:b; d=x-n
@@ -58,6 +60,7 @@ eval "$vars"
 
 put() { cat > "$1.new" && mv "$1.new" "$1"; }   # never leave a half-written file
 echo "$vars" | put "$T/sh"
+[ -s "$VC" ] || { mkdir -p "$HOME/.cache/walls"; echo "$vars" | put "$VC"; }
 printf '%sff %sff %sff %s80\n' "$accent" "$line" "$bg" "$accent" | put "$T/dwl"
 echo "* { bg: #${bg}b3; glass: #${bg}bd; rim: #${glow}38; line: #$line; raised: #$raised; accent: #$accent; onaccent: #$onaccent; }" | put "$T/rofi.rasi"
 put "$T/mako" <<EOF

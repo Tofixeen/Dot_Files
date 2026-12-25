@@ -13,7 +13,11 @@ if [ -f "$WALLPAPER" ]; then
 
     "$HOME/.local/bin/theme" "$WALLPAPER" &
     "$HOME/.local/bin/lockwall" &
-    swaybg -i "$WALLPAPER" -m fill -c "#222222" &
+    # The screen-sized copy (made by lockwall the first time) looks the same and opens
+    # much faster than a big photo; not for a screen larger than 1920x1080
+    SHOW=$HOME/.cache/walls/$(printf '%s %s' "$WALLPAPER" "$(stat -Lc %Y "$WALLPAPER")" | md5sum | cut -c1-32).jpg
+    [ -s "$SHOW" ] && [ -z "$(cat /sys/class/drm/card*-*/modes 2>/dev/null | awk -Fx '$1>1920||$2+0>1080')" ] || SHOW=$WALLPAPER
+    swaybg -i "$SHOW" -m fill -c "#222222" &
 else
     swaybg -c "#222222" &
 fi

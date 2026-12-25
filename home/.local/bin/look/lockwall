@@ -4,7 +4,13 @@ src=$(cat ~/.cache/current_wallpaper) || exit 1
 out=~/.cache/lockwall.jpg; tag=~/.cache/lockwall.src
 now="$src $(stat -Lc %Y "$src")" || exit 1
 [ -s "$out" ] && [ "$(cat "$tag" 2>/dev/null)" = "$now" ] && exit 0
+# Every picture is scaled once and kept; set-wallpaper shows this copy too
+keep=~/.cache/walls/$(printf %s "$now" | md5sum | cut -c1-32).jpg; mkdir -p ~/.cache/walls
+if [ -s "$keep" ]; then
+	cp "$keep" "$out.new" && mv "$out.new" "$out" && printf %s "$now" >"$tag"; exit
+fi
 tmp=$(mktemp ~/.cache/lockwall.XXXXXX) || exit 1
 if nice -n 10 magick "${src}[0]" -auto-orient -resize '1920x1080^' -gravity center -extent 1920x1080 -interlace none -quality 93 "jpg:$tmp"; then
+	cp "$tmp" "$keep.new" && mv "$keep.new" "$keep"
 	mv "$tmp" "$out" && printf %s "$now" >"$tag"
 else rm -f "$tmp"; exit 1; fi

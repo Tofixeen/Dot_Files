@@ -4,4 +4,5 @@ power-profiles-daemon.service
 systemd-rfkill.service
 systemd-rfkill.socket
 thermald.service
+tlp-pd.service
 wpa_supplicant.service
