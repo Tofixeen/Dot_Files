@@ -1,4 +1,5 @@
 firewalld.service
+ldconfig.service
 power-profiles-daemon.service
 systemd-rfkill.service
 systemd-rfkill.socket

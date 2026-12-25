@@ -278,16 +278,34 @@ PanelWindow {
 
     // tell dwl where the icons are (at rest). sync() does it at once: a window minimised right after it opened
     // must find its icon, or the genie goes to the middle. The timer repeats it once the Dock has settled.
-    Timer { id: places; interval: 450; onTriggered: dock.tellPlaces() }
+    Timer { id: places; interval: 450; onTriggered: dock.remember(dock.tellPlaces()) }
     function tellPlaces() {
         let total = 0; for (let i = 0; i < tiles.count; i++) if (!tiles.get(i).gone) total += dock.restW(tiles.get(i).key);
-        let x = (dock.width - total) / 2;
+        let x = (dock.width - total) / 2; const at = {};
         for (let i = 0; i < tiles.count; i++) {
             const k = tiles.get(i).key; if (tiles.get(i).gone) continue;
             const y = dock.hiding ? dock.height - dock.size : dock.height - dock.gap - dock.pillH + dock.pad;
-            for (const t of dock.wins[k] ?? []) t.setRectangle(dock, Qt.rect(Math.round(x + 3), y, dock.size, dock.size));
+            const px = Math.round(x + 3), w = dock.wins[k] ?? [];
+            for (const t of w) { t.setRectangle(dock, Qt.rect(px, y, dock.size, dock.size)) }
+            at[k] = [dock.screen.x + px, dock.screen.y + dock.screen.height - dock.height + y];
             x += dock.restW(k);
         }
+        return at;
+    }
+    // The same places in a file, for the seconds after the next login when this Dock is not up yet (dwl: dockplace()).
+    // One line per window name, "x y w h appid"; an app that is not in the Dock now keeps its last place.
+    FileView { id: memo; path: dock.s.stateDir + "places"; printErrors: false; blockLoading: true }
+    property var saved: null
+    function remember(at) {
+        if (width < 200 || !ready) return;          // not laid out yet
+        if (saved === null) saved = memo.text() ?? "";
+        const o = {}, put = (id, k) => { if (id && !id.includes("\n") && at[k]) o[id] = at[k].join(" ") + " " + size + " " + size };
+        for (const l of saved.split("\n")) { const m = l.match(/^(-?\d+ -?\d+ \d+ \d+) (.+)$/); if (m) { o[m[2]] = m[1]; put(m[2], keyOf(m[2])) } }
+        for (const k in at) if (!builtin[k] && k !== "sep") { put(entry(k)?.startupClass, k); put(k, k) }
+        for (const id of terminals) put(id, "st");
+        for (const k in wins) for (const t of wins[k]) put(t.appId, k);
+        const t = Object.keys(o).map(id => o[id] + " " + id + "\n").join("");
+        if (t !== saved) { saved = t; memo.setText(t) }
     }
     onWidthChanged: places.restart()
 

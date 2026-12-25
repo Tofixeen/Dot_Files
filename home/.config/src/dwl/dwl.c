@@ -140,6 +140,9 @@ typedef struct {
 	struct wlr_buffer *titlepic[3]; /* what these show */
 	struct wlr_scene_shadow *shadow; /* of tiled windows: in LyrShadow */
 	struct wlr_scene_blur *blur; /* translucent windows only */
+	uintptr_t behind; /* the pictures behind a live blur, see behindmoves() */
+	double behindsince, behindlast; /* ms, first and last of a row of changes */
+	int behindbusy;
 	const float *bcolor;
 	struct {
 		int active, out, fade;
@@ -329,6 +332,7 @@ struct Monitor {
 	int barto, dockup;
 	struct wl_event_source *docktimer;
 	struct wl_event_source *latetimer; /* shows a frame after skipped ones */
+	struct wl_event_source *blurtimer; /* live blur again after a video */
 	struct wl_event_source *donetimer; /* paces clients while no frame is shown */
 	double donenext, committed; /* ms: next frame callback, last commit */
 	struct wlr_output_cursor *cur; /* the pointer as last shown */
@@ -460,9 +464,12 @@ static Client *focustop(Monitor *m);
 static void forgetoffmons(void);
 static void fullscreennotify(struct wl_listener *listener, void *data);
 static void ghostframe(Client *c, Ghost *g);
+static int behindmoves(Client *c);
+static int blurtimer(void *data);
 static void placeblur(Client *c);
 static Ghost *ghostcreate(Monitor *m, struct wlr_scene_tree *from, struct wlr_scene_blur *blur, int masked);
 static void ghostdestroy(Ghost *g);
+static void dockplace(Client *c);
 static void minimize(Client *c);
 static void minimizeclient(const Arg *arg);
 static void restore(Client *c);
@@ -540,7 +547,8 @@ static int themesig(int signo, void *data);
 static void tile(Monitor *m);
 static double spring(Client *c, int i, double t, double *v);
 static double timems(void);
-static void togglebar(const Arg *arg);
+/* only referenced if bound in config.h */
+__attribute__((unused)) static void togglebar(const Arg *arg);
 static void pushdown(const Arg *arg);
 static void pushup(const Arg *arg);
 static void setcfact(const Arg *arg);
@@ -1182,6 +1190,91 @@ placeshadow(Client *c)
 			(shared ? c->anim.cur.y : 0) + shadowy - shadowblur);
 }
 
+typedef struct {
+	struct wlr_box box; /* of the window in front, layout-relative */
+	int x, y; /* of the window behind */
+	uintptr_t sum;
+} Behind;
+
+static void
+addbehind(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
+{
+	Behind *b = data;
+	struct wlr_box i, o = {b->x + sx, b->y + sy, buffer->dst_width, buffer->dst_height};
+
+	/* every new picture comes in another wlr_buffer */
+	if (wlr_box_intersection(&i, &b->box, &o))
+		b->sum = b->sum * 31 + (uintptr_t)buffer->buffer;
+}
+
+static int
+isbehind(Client *o, Client *c)
+{
+	struct wl_list *l, *head;
+
+	if (o->scene->node.parent != c->scene->node.parent)
+		return !o->isfloating;
+	head = &c->scene->node.parent->children;
+	for (l = c->scene->node.link.prev; l != head; l = l->prev)
+		if (l == &o->scene->node.link)
+			return 1;
+	return 0;
+}
+
+int
+behindmoves(Client *c)
+{
+	/* Blurring a video anew for each of its pictures costs more than showing
+	 * it. True once the windows behind c have changed without a pause for
+	 * blurbusyms, until they rest for half a second. */
+	Client *o;
+	Behind b = {.box = c->anim.cur};
+	double ms = timems();
+
+	wl_list_for_each(o, &clients, link)
+		if (o != c && o->mon == c->mon && o->scene->node.enabled && isbehind(o, c)) {
+			b.x = o->scene->node.x;
+			b.y = o->scene->node.y;
+			wlr_scene_node_for_each_buffer(&o->scene_surface->node, addbehind, &b);
+		}
+	if (b.sum != c->behind) {
+		if (ms - c->behindlast > 150 && !c->behindbusy)
+			c->behindsince = ms;
+		c->behind = b.sum;
+		c->behindlast = ms;
+	}
+	if (ms - c->behindlast >= 500)
+		c->behindbusy = 0;
+	else if (!c->behindbusy && ms - c->behindlast < 150
+			&& c->behindlast - c->behindsince > blurbusyms) {
+		c->behindbusy = 1;
+		wl_event_source_timer_update(c->mon->blurtimer, 600);
+	}
+	return c->behindbusy;
+}
+
+int
+blurtimer(void *data)
+{
+	/* no frame comes by itself after a video stops */
+	Monitor *m = data;
+	Client *c;
+	int busy = 0;
+
+	wl_list_for_each(c, &clients, link)
+		if (c->mon == m && c->behindbusy) {
+			if (timems() - c->behindlast >= 500) {
+				c->behindbusy = 0;
+				wlr_output_schedule_frame(m->wlr_output);
+			} else {
+				busy = 1;
+			}
+		}
+	if (busy)
+		wl_event_source_timer_update(m->blurtimer, 600);
+	return 0;
+}
+
 void
 placeblur(Client *c)
 {
@@ -1202,6 +1295,10 @@ placeblur(Client *c)
 				live = 1;
 				break;
 			}
+	if (live && blurbusyms && c->scene->node.enabled && behindmoves(c))
+		live = 0;
+	else if (!live)
+		c->behindbusy = 0;
 	wlr_scene_blur_set_should_only_blur_bottom_layer(c->blur, !live);
 }
 
@@ -1783,6 +1880,7 @@ cleanupmon(struct wl_listener *listener, void *data)
 	closemon(m);
 	wl_event_source_remove(m->docktimer);
 	wl_event_source_remove(m->latetimer);
+	wl_event_source_remove(m->blurtimer);
 	wl_event_source_remove(m->donetimer);
 	wlr_scene_node_destroy(&m->wallblur->node);
 	free(m);
@@ -2220,6 +2318,7 @@ createmon(struct wl_listener *listener, void *data)
 	m->donetimer = wl_event_loop_add_timer(event_loop, framedonetimer, m);
 	m->docktimer = wl_event_loop_add_timer(event_loop, docktimer, m);
 	m->latetimer = wl_event_loop_add_timer(event_loop, lateframe, m);
+	m->blurtimer = wl_event_loop_add_timer(event_loop, blurtimer, m);
 	LISTEN(&wlr_output->events.frame, &m->frame, rendermon);
 	LISTEN(&wlr_output->events.destroy, &m->destroy, cleanupmon);
 	LISTEN(&wlr_output->events.request_state, &m->request_state, requestmonstate);
@@ -4466,6 +4565,8 @@ setup(void)
 	wl_event_loop_add_signal(event_loop, SIGUSR1, kblayoutsig, NULL);
 	/* `pkill -USR2 -x dwl` rereads the colors */
 	wl_event_loop_add_signal(event_loop, SIGUSR2, themesig, NULL);
+	/* Loading the fonts takes 0.1 s and more: now, not in the first animation */
+	wlr_buffer_drop(titletext("dwl (0123456789)"));
 	loadnight();
 	wl_list_init(&ghosts);
 	wl_list_init(&genies);

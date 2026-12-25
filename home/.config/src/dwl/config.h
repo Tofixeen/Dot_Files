@@ -3,7 +3,7 @@
   {((hex >> 24) & 0xFF) / 255.0f, ((hex >> 16) & 0xFF) / 255.0f,               \
    ((hex >> 8) & 0xFF) / 255.0f, (hex & 0xFF) / 255.0f}
 /* appearance */
-static const int sloppyfocus = 1; /* focus follows mouse */
+static const int sloppyfocus = 0; /* focus follows mouse */
 static const int bypass_surface_visibility =
     0; /* 1 means idle inhibitors will disable idle tracking even if it's
           surface isn't visible  */
@@ -34,7 +34,7 @@ static const double minscale =
 static const int fadems = 320, closems = 460, minms = 640, menums = 320;
 static const int blendms = 180; /* old contents blend into the resized ones */
 static const int missionms =
-    340; /* Mission Control opening and closing, see mission.h */
+    360; /* Mission Control opening and closing, see mission.h */
 static const double swipewide = 420,
                     swipehigh = 220; /* finger travel for a whole desktop, and
                                         for the whole way to Mission Control */
@@ -42,17 +42,21 @@ static const int barms =
     240; /* full screen: menu bar and title bar sliding in, see space.h */
 static const char nightfile[] =
     ".cache/nightshift";       /* Night Shift, see panelcolor.h */
-static const int waitms = 300; /* longest wait for a window to redraw */
+static const int waitms = 360; /* longest wait for a window to redraw */
 static const float glassalpha =
     0.85f;                      /* usual opacity of translucent windows */
-static const int menudrop = 40; /* menus drop down by this many px */
+static const int menudrop = 50; /* menus drop down by this many px */
 static const double floatw =
-    0.62; /* size of floating windows that ask for (nearly) */
+    0.70; /* size of floating windows that ask for (nearly) */
 static const double floath = 0.72; /* the whole screen, e.g. the file manager */
-static const int shadowblur = 28;  /* window shadows, 0 = off */
+static const int shadowblur = 18;  /* window shadows, 0 = off */
 static const int shadowy = 8;      /* shadow vertical offset */
 static const int blurpasses = 3; /* the wallpaper is blurred once and cached */
 static const int blurradius = 5; /* 0 = no blur */
+/* a floating window over a video or other steady movement shows the blurred
+ * wallpaper after this many ms, 0 = always blur live (3x the GPU load).
+ * Keep 0: the wallpaper showing through instead of the video looks broken */
+static const int blurbusyms = 0;
 /* bars and menus that get the glass effect and fades */
 static const char *const glasslayers[] = {"waybar", "rofi", "notifications",
                                           "dock"};

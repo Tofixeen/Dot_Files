@@ -188,7 +188,6 @@ playerctl
 postgresql
 powertop
 profile-sync-daemon
-putty
 pwndbg
 python
 python-pip

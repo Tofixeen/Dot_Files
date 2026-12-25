@@ -3,18 +3,26 @@
   {((hex >> 24) & 0xFF) / 255.0f, ((hex >> 16) & 0xFF) / 255.0f,               \
    ((hex >> 8) & 0xFF) / 255.0f, (hex & 0xFF) / 255.0f}
 /* appearance */
-static const int sloppyfocus = 1; /* focus follows mouse */
+static const int sloppyfocus = 0; /* focus follows mouse */
 static const int bypass_surface_visibility =
     0; /* 1 means idle inhibitors will disable idle tracking even if it's
           surface isn't visible  */
 static const unsigned int borderpx = 0; /* border pixel of windows */
-static const int gappx = 12;            /* gap around windows */
-static const int cornerradius = 14;     /* window corner radius, 0 = square */
+static const int titlepx = 26;          /* title bar with the 3 buttons */
+static const char titlefont[] =
+    "Inter Medium 10"; /* its text: process name (PID) */
+static const int edgeout =
+    8; /* drag a floating window's edge to resize it: grip outside it */
+static const int edgein = 3; /* and inside it, px */
+static const int edgecorner =
+    22;                      /* how far the corners reach along the sides */
+static const int gappx = 12; /* gap around windows */
+static const int cornerradius = 14; /* window corner radius, 0 = square */
 /* springs: the time is the period (macOS uses about 0.4-0.5 s), a damping of 1
  * never overshoots, lower values bounce more */
 static const int animms =
-    440; /* windows moving and opening, 0 = no animations */
-static const int slidems = 360;      /* sliding between tags */
+    150; /* windows moving and opening, 0 = no animations */
+static const int slidems = 150;      /* sliding between tags */
 static const double movedamp = 0.92; /* a hint of give, no visible bounce */
 static const double opendamp = 1.0;  /* opening: smooth, no wobble */
 static const double openscale =
@@ -25,29 +33,46 @@ static const double minscale =
     0.12; /* neck of the genie, part of the window width */
 static const int fadems = 320, closems = 460, minms = 640, menums = 320;
 static const int blendms = 180; /* old contents blend into the resized ones */
-static const int missionms = 340; /* Mission Control opening and closing, see mission.h */
-static const double swipewide = 420, swipehigh = 220; /* finger travel for a whole desktop, and for
-                                                         the whole way to Mission Control */
-static const int barms = 240; /* full screen: menu bar and title bar sliding in, see space.h */
-static const char nightfile[] = ".cache/nightshift"; /* Night Shift, see panelcolor.h */
-static const int waitms = 300;  /* longest wait for a window to redraw */
+static const int missionms =
+    360; /* Mission Control opening and closing, see mission.h */
+static const double swipewide = 420,
+                    swipehigh = 220; /* finger travel for a whole desktop, and
+                                        for the whole way to Mission Control */
+static const int barms =
+    240; /* full screen: menu bar and title bar sliding in, see space.h */
+static const char nightfile[] =
+    ".cache/nightshift";       /* Night Shift, see panelcolor.h */
+static const int waitms = 360; /* longest wait for a window to redraw */
 static const float glassalpha =
     0.85f;                      /* usual opacity of translucent windows */
-static const int menudrop = 40; /* menus drop down by this many px */
+static const int menudrop = 50; /* menus drop down by this many px */
 static const double floatw =
-    0.62; /* size of floating windows that ask for (nearly) */
+    0.70; /* size of floating windows that ask for (nearly) */
 static const double floath = 0.72; /* the whole screen, e.g. the file manager */
-static const int shadowblur = 28;  /* window shadows, 0 = off */
+static const int shadowblur = 18;  /* window shadows, 0 = off */
 static const int shadowy = 8;      /* shadow vertical offset */
 static const int blurpasses = 3; /* the wallpaper is blurred once and cached */
 static const int blurradius = 5; /* 0 = no blur */
+/* a floating window over a video or other steady movement shows the blurred
+ * wallpaper after this many ms, 0 = always blur live (3x the GPU load).
+ * Keep 0: the wallpaper showing through instead of the video looks broken */
+static const int blurbusyms = 0;
 /* bars and menus that get the glass effect and fades */
-static const char *const glasslayers[] = {"waybar", "rofi", "notifications", "dock"};
+static const char *const glasslayers[] = {"waybar", "rofi", "notifications",
+                                          "dock"};
 /* glass layers that blur the windows behind them live (menus, Control Center),
  * like macOS; the others show the cached wallpaper blur. Live blur is only
  * drawn while such a layer is mapped. */
 static const char *const liveglasslayers[] = {"rofi", "notifications", "dock"};
 static const float shadowcolor[] = COLOR(0x00000073);
+/* notification banners get a shadow too; noteinset = the clear rows above the
+ * banner in its surface. They slide in from the right
+ * (macbar/Notifications.qml) */
+/* shadow window of the bar's glass panels: fades and moves along with them */
+static const char fadelayer[] = "macbar-shadow";
+static const char notelayer[] = "notifications";
+static const float noteshadow = 0.32f;
+static const int noteinset = 0, noteradius = 22;
 static const unsigned int snap = 30; /* snap pixel */
 /* most redraws per second apps may do in each power mode, 0 = as fast as the
  * screen. Animations and the pointer always run at full speed. */
@@ -61,11 +86,13 @@ static float bordercolor[] = COLOR(0x3a3a3cff);
 static float focuscolor[] = COLOR(0x0a84ffff);
 static float glowcolor[] = COLOR(0x00000073); /* shadow of the focused window */
 static const float urgentcolor[] = COLOR(0xff453aff);
-/* full screen (space.h): the layers of the menu bar, the Dock, and the one that is
- * there while one of their menus is open */
-static const char barlayer[] = "waybar", docklayer[] = "dock", catchlayer[] = "macbar-catcher";
+/* full screen (space.h): the layers of the menu bar, the Dock, and the one that
+ * is there while one of their menus is open */
+static const char barlayer[] = "waybar", docklayer[] = "dock",
+                  catchlayer[] = "macbar-catcher";
 static const int dockms = 900; /* the Dock has slid out after this time */
-/* windows that open over a full screen one, like dialogs; others go to the desktop */
+/* windows that open over a full screen one, like dialogs; others go to the
+ * desktop */
 static const char *const overspace[] = {"satty", "barpop", "NautilusPreviewer"};
 /* This conforms to the xdg-protocol. Set the alpha to zero to restore the old
  * behavior */
@@ -114,7 +141,7 @@ static const Rule rules[] = {
     {NULL, "keepassxc", 0, 1, -1, 'x'},
     {"barpop", NULL, 0, 1, -1, 0}, /* calendar under the clock */
     {"org.gnome.NautilusPreviewer", NULL, 0, 1, -1, 0}, /* Quick Look */
-    {"satty", NULL, 0, 1, -1, 0}, /* screenshot editor */
+    {"satty", NULL, 0, 1, -1, 0},                       /* screenshot editor */
     {"Gimp_EXAMPLE", NULL, 0, 1, -1, 0},
 };
 
@@ -192,8 +219,8 @@ static const char *wmenucmd[] = {"/home/tofix/.local/bin/launcher", NULL};
 /* Scratchpads */
 static const char *scratchpad_term[] = {"y",  "st",     "-n", "spterm",
                                         "-g", "120x34", NULL};
-static const char *scratchpad_fm[] = {
-    "u", "/home/tofix/.local/bin/spf-term", NULL};
+static const char *scratchpad_fm[] = {"u", "/home/tofix/.local/bin/spf-term",
+                                      NULL};
 static const char *scratchpad_keep[] = {"x", "keepassxc", NULL};
 
 /* Audio controls */
@@ -204,9 +231,11 @@ static const char *voltoggle[] = {"amixer", "-q",     "set",
 static const char *micmute[] = {"amixer", "set", "Capture", "toggle", NULL};
 
 /* Media controls */
-static const char *mediaplay[] = {"/home/tofix/.local/bin/media", "play-pause", NULL};
+static const char *mediaplay[] = {"/home/tofix/.local/bin/media", "play-pause",
+                                  NULL};
 static const char *mediastop[] = {"/home/tofix/.local/bin/media", "stop", NULL};
-static const char *mediaprev[] = {"/home/tofix/.local/bin/media", "previous", NULL};
+static const char *mediaprev[] = {"/home/tofix/.local/bin/media", "previous",
+                                  NULL};
 static const char *medianext[] = {"/home/tofix/.local/bin/media", "next", NULL};
 
 /* Brightness */
@@ -222,8 +251,8 @@ static const char *screenshot_full[] = {"/home/tofix/.local/bin/shot-full",
                                         NULL};
 static const char *screenshot_sel[] = {"/home/tofix/.local/bin/shot-area",
                                        NULL};
-static const char *screenshot_win[] = {
-    "/home/tofix/.local/bin/shot-window", NULL};
+static const char *screenshot_win[] = {"/home/tofix/.local/bin/shot-window",
+                                       NULL};
 /* Power & Hardware */
 static const char *suspendcmd[] = {"systemctl", "suspend", NULL};
 static const char *hibernatecmd[] = {"systemctl", "hibernate", NULL};
@@ -244,22 +273,22 @@ static const char *telegramcmd[] = {"/home/tofix/.local/bin/webapp",
 static const char *discordcmd[] = {"serein", NULL};
 static const char *whatsappcmd[] = {"/home/tofix/.local/bin/webapp",
                                     "https://web.whatsapp.com/", NULL};
-static const char *nmcmd[] = {"qs", "-c", "macbar", "ipc", "call",
-                              "bar", "menu", "wifi", NULL};
+static const char *nmcmd[] = {"qs",  "-c",   "macbar", "ipc", "call",
+                              "bar", "menu", "wifi",   NULL};
 static const char *recordcmd[] = {"/home/tofix/.local/bin/record", NULL};
 static const char *pickcmd[] = {"/home/tofix/.local/bin/pickcolor", NULL};
 static const char *projectcmd[] = {"/home/tofix/.local/bin/project", NULL};
-static const char *nightcmd[] = {"/home/tofix/.local/bin/nightshift", "toggle", NULL};
-static const char *togglewaybarcmd[] = {
-    "/home/tofix/.local/bin/bar-toggle", NULL};
-static const char *bluemancmd[] = {"blueman-manager", NULL};
+static const char *nightcmd[] = {"/home/tofix/.local/bin/nightshift", "toggle",
+                                 NULL};
+static const char *togglewaybarcmd[] = {"/home/tofix/.local/bin/bar-toggle",
+                                        NULL};
+static const char *bluetuicmd[] = {"/home/tofix/.local/bin/bt-tui", NULL};
 static const char *htopcmd[] = {"st", "-e", "htop", NULL};
 static const char *bccmd[] = {"st", "-e", "bc", "-l", NULL};
 static const char *calendarcmd[] = {"gsimplecal", NULL};
 static const char *qurancmd[] = {"/home/tofix/.local/bin/quran.sh", NULL};
 static const char *mpvstreamcmd[] = {
-    "sh", "-c", "/home/tofix/.local/bin/mpv-stream-menu \"$(wl-paste)\"",
-    NULL};
+    "sh", "-c", "/home/tofix/.local/bin/mpv-stream-menu \"$(wl-paste)\"", NULL};
 static const char *passcmd[] = {"passmenu", NULL};
 static const char *notescmd[] = {"st", "-e", "vim",
                                  "/home/tofix/Documents/notes.md", NULL};
@@ -269,10 +298,9 @@ static const char *stui_cmd[] = {"st", "-e", "s-tui", NULL};
 static const char *calcmd[] = {"st", "-e", "cal", "-3m", NULL};
 static const char *rmpccmd[] = {
     "st", "-e", "sh", "-c", "systemctl --user start mpd; exec rmpc", NULL};
-static const char *powermenucmd[] = {
-    "/home/tofix/.local/bin/dmenu-power.sh", NULL};
-static const char *clipmenucmd[] = {"/home/tofix/.local/bin/clipmenu",
-                                    NULL};
+static const char *powermenucmd[] = {"/home/tofix/.local/bin/dmenu-power.sh",
+                                     NULL};
+static const char *clipmenucmd[] = {"/home/tofix/.local/bin/clipmenu", NULL};
 static const char *locatecmd[] = {"/home/tofix/.local/bin/dmenu-locate.sh",
                                   NULL};
 static const char *websearchcmd[] = {
@@ -298,14 +326,11 @@ static const Key keys[] = {
     {MODKEY, XKB_KEY_Return, zoom, {0}},
     {MODKEY, XKB_KEY_Tab, view, {0}},
     {MODKEY | WLR_MODIFIER_SHIFT, XKB_KEY_c, killclient, {0}},
-    {MODKEY, XKB_KEY_t, setlayout, {.v = &layouts[0]}},
-    {MODKEY, XKB_KEY_f, setlayout, {.v = &layouts[1]}},
-    {MODKEY, XKB_KEY_m, setlayout, {.v = &layouts[2]}},
     {MODKEY, XKB_KEY_space, setlayout, {0}},
     {MODKEY | WLR_MODIFIER_SHIFT, XKB_KEY_space, togglefloating, {0}},
     {0, XKB_KEY_F11, togglefullscreen, {0}},
     {0, XKB_KEY_XF86Keyboard, togglefullscreen, {0}}, /* F11 with Fn lock off */
-    {MODKEY, XKB_KEY_n, minimizeclient, {0}}, /* like Cmd-M */
+    {MODKEY, XKB_KEY_n, minimizeclient, {0}},         /* like Cmd-M */
     {MODKEY | WLR_MODIFIER_SHIFT, XKB_KEY_n, restoreclient, {0}},
     {MODKEY, XKB_KEY_0, view, {.ui = ~0}},
     {MODKEY | WLR_MODIFIER_SHIFT, XKB_KEY_0, tag, {.ui = ~0}},
@@ -367,7 +392,7 @@ static const Key keys[] = {
     {SUPKEY, XKB_KEY_v, spawn, {.v = mpvstreamcmd}},
     {SUPKEY, XKB_KEY_a, spawn, {.v = passcmd}},
     {SUPKEY, XKB_KEY_n, spawn, {.v = nmcmd}},
-    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_n, spawn, {.v = bluemancmd}},
+    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_n, spawn, {.v = bluetuicmd}},
     {SUPKEY, XKB_KEY_Escape, spawn, {.v = htopcmd}},
     {SUPKEY, XKB_KEY_equal, spawn, {.v = bccmd}},
     {SUPKEY, XKB_KEY_F1, spawn, {.v = calendarcmd}},
@@ -382,8 +407,8 @@ static const Key keys[] = {
     {SUPKEY, XKB_KEY_o, spawn, {.v = websearchcmd}},
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_m, spawn, {.v = clipmenucmd}},
     {SUPKEY, XKB_KEY_l, spawn, {.v = lockcmd}},
-    {SUPKEY, XKB_KEY_Up, togglemission, {0}}, /* also three fingers up */
-    {SUPKEY, XKB_KEY_r, spawn, {.v = recordcmd}},  /* again: stop */
+    {SUPKEY, XKB_KEY_Up, togglemission, {0}},     /* also three fingers up */
+    {SUPKEY, XKB_KEY_r, spawn, {.v = recordcmd}}, /* again: stop */
     {SUPKEY, XKB_KEY_i, spawn, {.v = pickcmd}},
     {SUPKEY, XKB_KEY_p, spawn, {.v = projectcmd}},
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_h, spawn, {.v = nightcmd}},
@@ -425,7 +450,7 @@ static const Key keys[] = {
     {0, XKB_KEY_XF86WWW, spawn, {.v = browsercmd}},
     {0, XKB_KEY_XF86Mail, spawn, {.v = mailcmd}},
 
-    /* VT switching */
+/* VT switching */
 #define CHVT(n)                                                                \
   {                                                                            \
     WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT, XKB_KEY_F##n, chvt, { .ui = (n) }    \

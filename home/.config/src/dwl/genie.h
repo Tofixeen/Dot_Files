@@ -19,6 +19,7 @@ struct Genie {
 	double last, waited; /* ms: time of the last frame, time spent waiting for the client */
 	double x, y, w, h; /* the flat window without its border */
 	double end, neck, neckx; /* where it goes: bottom edge, width and left edge */
+	double toend, toneck, toneckx; /* the same, once it has glided there */
 	struct wlr_box full; /* size of the client's picture, which part[] adds up to */
 	struct { struct wlr_scene_buffer *b; const struct wlr_buffer *shown; struct wlr_box box; } part[16];
 	int n, top; /* top: height of the title bar */
@@ -94,15 +95,26 @@ genietarget(Genie *g)
 {
 	struct wlr_box *i = &g->c->dock.icon, *m = &g->mon->m, both;
 
+	if (wlr_box_empty(i)) /* the Dock has not told yet, as after logging in */
+		dockplace(g->c);
 	if (wlr_box_intersection(&both, i, m)) {
-		g->end = i->y + i->height;
-		g->neck = i->width;
-		g->neckx = i->x;
+		g->toend = i->y + i->height;
+		g->toneck = i->width;
+		g->toneckx = i->x;
 	} else {
-		g->end = m->y + m->height;
-		g->neck = MAX(24.0, g->w * minscale);
-		g->neckx = m->x + (m->width - g->neck) / 2.0;
+		g->toend = m->y + m->height;
+		g->toneck = MAX(24.0, g->w * minscale);
+		g->toneckx = m->x + (m->width - g->toneck) / 2.0;
 	}
+}
+
+static void
+genieglide(Genie *g, double f)
+{
+	/* The icon may move while the window is on its way: follow it softly */
+	g->end += (g->toend - g->end) * f;
+	g->neck += (g->toneck - g->neck) * f;
+	g->neckx += (g->toneckx - g->neckx) * f;
 }
 
 static void
@@ -148,6 +160,7 @@ static void
 genie(Client *c, int in)
 {
 	Genie *g = c->anim.genie;
+	int turned = g != NULL;
 
 	if (!g) {
 		if (!animms || locked || missionon || !c->mon || !c->mon->wlr_output->enabled)
@@ -162,6 +175,8 @@ genie(Client *c, int in)
 	}
 	g->in = in;
 	genietarget(g);
+	if (!turned)
+		genieglide(g, 1.0);
 	g->waited = 0;
 	/* no other animation below it: the window is found in its final place */
 	c->anim.active = c->anim.fade = c->anim.out = 0;
@@ -286,6 +301,7 @@ geniestep(Genie *g, double now)
 	g->last = now;
 	g->v += (goal - g->v) * (1.0 - exp(-dt / 60.0)); /* turns round softly */
 	g->p = MIN(1.0, MAX(0.0, g->p + g->v * dt));
+	genieglide(g, 1.0 - exp(-dt / 60.0));
 
 	if (!g->in && g->p >= 1.0) {
 		genieend(g);

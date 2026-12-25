@@ -152,7 +152,6 @@ if [[ -n "$NVIM" ]]; then
   PS1='%~ > '
 fi
 
-
 export PATH="$HOME/.local/bin:$PATH"
 
 export EDITOR="nvim"
@@ -160,3 +159,6 @@ export PATH="$HOME/src/mpv-launcher:$PATH"
 
 # undo-* commands
 export PATH="$HOME/.local/bin/undo:$PATH"
+
+# fastfetch only in the terminal scratchpad (Alt+Y, "st -n spterm" in dwl's config.h)
+if [[ "$(</proc/$PPID/cmdline)" == *spterm* ]]; then fastfetch; fi

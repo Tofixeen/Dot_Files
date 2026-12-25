@@ -20,7 +20,7 @@ done; } >"$R/look/gsettings.ini"
 grep -xE 'corefonts|tahoma|allfonts|cjkfonts|fontsmooth=.*' "$HOME/.wine/winetricks.log" 2>/dev/null | sort -u >"$R/look/winetricks.txt" || true
 
 # desktop, terminal programs
-for d in quickshell systemd zsh nvim tmux foot mako rofi satty inkpane mpv rmpc mpd \
+for d in quickshell systemd zsh fastfetch nvim tmux foot mako rofi satty inkpane mpv rmpc mpd \
 	spotifyd sioyek superfile btop htop kanshi fontconfig lazygit paru \
 	xdg-desktop-portal xdg-desktop-portal-wlr xsettingsd qt5ct qt6ct gtk-3.0 gtk-4.0 \
 	easyeffects featherpad flameshot libfm pcmanfm; do

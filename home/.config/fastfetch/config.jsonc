@@ -1,0 +1,42 @@
+// Colours are st's palette slots, which ~/.local/bin/theme sets from the wallpaper:
+// 34 = accent, 94 = bright accent, 90 = dim, 37 = foreground. Nothing to regenerate here.
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+  "logo": {
+    "source": "arch",
+    "color": { "1": "94", "2": "34" },
+    "padding": { "top": 1, "left": 1, "right": 4 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": { "keys": "34", "output": "37" },
+    "key": { "width": 14 },
+    "bar": {
+      "width": 12,
+      "char": { "elapsed": "━", "total": "━" },
+      "border": { "left": "", "right": "" },
+      "color": { "elapsed": "34", "total": "90" }
+    },
+    "percent": { "type": ["num", "bar"], "color": { "green": "37", "yellow": "37", "red": "31" } }
+  },
+  "modules": [
+    "break",
+    { "type": "title", "format": "{#1;94}{user-name}{#0;90}@{#1;34}{host-name}{#}" },
+    { "type": "custom", "format": "{#90}────────────────────────────────────────────{#}" },
+    { "type": "os", "key": "󰣇  System", "format": "{pretty-name}" },
+    { "type": "host", "key": "󰌢  Model", "format": "{version}" },
+    { "type": "kernel", "key": "󰌽  Kernel", "format": "{release}" },
+    { "type": "wm", "key": "󰖲  Desktop", "format": "{pretty-name} {#90}{protocol-name}{#}" },
+    { "type": "shell", "key": "󰆍  Shell", "format": "{pretty-name} {version}" },
+    { "type": "packages", "key": "󰏗  Packages", "format": "{all}" },
+    { "type": "uptime", "key": "󰅐  Uptime" },
+    { "type": "custom", "format": "{#90}────────────────────────────────────────────{#}" },
+    { "type": "cpu", "key": "󰻠  Chip", "format": "{name}" },
+    { "type": "gpu", "key": "󰢮  Graphics", "format": "{name:34}" },
+    { "type": "memory", "key": "󰍛  Memory", "format": "{percentage-bar}  {used} {#90}of {total}{#}" },
+    { "type": "disk", "key": "󰋊  Disk", "folders": "/", "format": "{size-percentage-bar}  {size-used} {#90}of {size-total}{#}" },
+    { "type": "battery", "key": "󰁹  Battery {index}", "format": "{capacity-bar}  {capacity} {#90}{status}{#}" },
+    "break",
+    { "type": "custom", "format": "{#34}●  {#94}●  {#36}●  {#35}●  {#37}●  {#90}●{#}" }
+  ]
+}

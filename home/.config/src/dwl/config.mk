@@ -12,7 +12,8 @@ DATADIR = $(PREFIX)/share
 # `$(PKG_CONFIG) --cflags scenefx-0.5` and `$(PKG_CONFIG) --libs scenefx-0.5`
 # absolute path, not $(HOME): under doas/sudo HOME is /root
 SFX_PREFIX = /home/tofix/.local
-SFX_INCS = -I$(SFX_PREFIX)/include/scenefx-0.5
+# -isystem: silence warnings from inside the scenefx headers
+SFX_INCS = -isystem $(SFX_PREFIX)/include/scenefx-0.5
 SFX_LIBS = -L$(SFX_PREFIX)/lib -Wl,-rpath,$(SFX_PREFIX)/lib -lscenefx-0.5
 WLR_INCS = $(SFX_INCS) `$(PKG_CONFIG) --cflags wlroots-0.20 libdrm`
 WLR_LIBS = $(SFX_LIBS) `$(PKG_CONFIG) --libs wlroots-0.20 libdrm pixman-1`

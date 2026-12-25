@@ -152,26 +152,15 @@ titlecolors(void)
 }
 
 static struct wlr_buffer *
-titlename(Client *c)
+titletext(const char *text)
 {
-	/* "name (PID)" in white on nothing; the same name works with pkill */
-	char path[32], comm[32] = "", text[64];
-	pid_t pid = client_get_pid(c);
+	/* White on nothing */
 	PangoFontDescription *font;
 	PangoLayout *layout;
 	cairo_surface_t *s;
 	cairo_t *cr;
 	Picture *p;
-	FILE *f;
 	int w, h;
-
-	snprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
-	if (pid <= 0 || !(f = fopen(path, "r")))
-		return NULL;
-	if (fgets(comm, sizeof(comm), f))
-		comm[strcspn(comm, "\n")] = '\0';
-	fclose(f);
-	snprintf(text, sizeof(text), "%s (%d)", comm, (int)pid);
 
 	s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
 	cr = cairo_create(s);
@@ -195,6 +184,24 @@ titlename(Client *c)
 	pango_font_description_free(font);
 	g_object_unref(layout);
 	return &p->base;
+}
+
+static struct wlr_buffer *
+titlename(Client *c)
+{
+	/* "name (PID)"; the same name works with pkill */
+	char path[32], comm[32] = "", text[64];
+	pid_t pid = client_get_pid(c);
+	FILE *f;
+
+	snprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
+	if (pid <= 0 || !(f = fopen(path, "r")))
+		return NULL;
+	if (fgets(comm, sizeof(comm), f))
+		comm[strcspn(comm, "\n")] = '\0';
+	fclose(f);
+	snprintf(text, sizeof(text), "%s (%d)", comm, (int)pid);
+	return titletext(text);
 }
 
 static void

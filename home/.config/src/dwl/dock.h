@@ -5,9 +5,37 @@
  * (set_rectangle): that is where the genie goes. Minimised means "has no tags",
  * so hidden scratchpads count as well.
  *
+ * Right after logging in the Dock is not up yet. Until it tells, dockplace() takes
+ * the place that it saved for the app the last time (dockfile).
+ *
  * Flow: dockadd() at map, dockupdate() from printstatus(), dockremove() at unmap. */
 
 static struct wlr_foreign_toplevel_manager_v1 *dockmgr;
+static const char dockfile[] = ".local/state/macbar/places"; /* "x y w h appid" lines */
+
+static void
+dockplace(Client *c)
+{
+	char path[PATH_MAX], line[512];
+	const char *id = client_get_appid(c);
+	struct wlr_box b;
+	FILE *f;
+	int at;
+
+	snprintf(path, sizeof(path), "%s/%s", getenv("HOME"), dockfile);
+	if (!(f = fopen(path, "r")))
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\n")] = '\0';
+		at = 0;
+		if (sscanf(line, "%d %d %d %d %n", &b.x, &b.y, &b.width, &b.height, &at) == 4
+				&& at && !strcmp(line + at, id)) {
+			c->dock.icon = b;
+			break;
+		}
+	}
+	fclose(f);
+}
 
 static void
 dockactivate(struct wl_listener *listener, void *data)
@@ -67,10 +95,12 @@ dockrectangle(struct wl_listener *listener, void *data)
 	struct wlr_foreign_toplevel_handle_v1_set_rectangle_event *event = data;
 	LayerSurface *l = NULL;
 
-	c->dock.icon = (struct wlr_box){0};
-	if (toplevel_from_wlr_surface(event->surface, NULL, &l) == LayerShell && l)
-		c->dock.icon = (struct wlr_box){l->x + event->x, l->y + event->y,
-			event->width, event->height};
+	if (toplevel_from_wlr_surface(event->surface, NULL, &l) != LayerShell || !l)
+		return;
+	c->dock.icon = (struct wlr_box){l->x + event->x, l->y + event->y,
+		event->width, event->height};
+	if (c->anim.genie)
+		genietarget(c->anim.genie);
 }
 
 static void
