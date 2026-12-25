@@ -167,7 +167,7 @@ PanelWindow {
         if (old) pop = old === menuA ? menuB : menuA;
         pop.name = name; active = name;
         bar.pop.search = name === "help";
-        bar.pop.menuWidth = name === "help" || name === "temp" ? 300 : ["power", "wifi", "battery", "rec"].includes(name) ? 290 : 240;
+        bar.pop.menuWidth = name === "help" || name === "temp" ? 300 : ["power", "wifi", "battery", "rec", "sound"].includes(name) ? 290 : 240;
         bar.pop.wantX = x - 4;
         if (name === "wifi") { s.wifiNet_.refresh(); s.wifiNet_.scan() }
         if (name === "bt") btProc.running = true;
@@ -209,6 +209,32 @@ PanelWindow {
         const rows = fixedItems(name);
         if (name === "go" && menusOf.folders) return folderRows().concat([{ sep: true }], rows);
         return ["file", "edit", "view", "go"].includes(name) ? withApp(name, rows) : rows;
+    }
+    // ---- volume of each window that plays sound (Sound menu) ----
+    readonly property var streams: Pipewire.nodes.values.filter(n => n.isStream && n.isSink && n.audio)
+    PwObjectTracker { objects: bar.streams }   // names and volumes are only known for tracked nodes
+    function windowRows() {
+        const K = s.dock_, all = {}, a = [];
+        for (const n of streams) {
+            const p = n.properties, app = p["application.name"] || n.description || n.name, media = (p["media.name"] || "").trim();
+            // the app's windows: compare its names with the app-ids
+            const ids = [p["pipewire.access.portal.app_id"], p["application.process.binary"], app, n.name].filter(x => x).map(x => x.toLowerCase());
+            const same = t => { const i = t.appId.toLowerCase(); return ids.includes(i) || ids.includes(i.split(".").pop()) };
+            const wins = allWins.filter(same);
+            // browsers name the stream after the tab; others say "Playback" or their own name
+            const generic = !media || media.toLowerCase() === app.toLowerCase() || /^(audio ?stream|playback|audio stream|playstream|audio-src|output|.*audio output)( ?#?\d+)?$/i.test(media);
+            const title = generic ? (wins.length === 1 && wins[0].title ? wins[0].title : appName(wins[0]?.appId ?? app)) : media;
+            const id = app + "\n" + title;
+            if (all[id]) { all[id].nodes.push(n); continue }   // one tab can play through several streams
+            all[id] = { title: title, nodes: [n], key: K.keyOf(wins[0]?.appId ?? ids[0]) };
+        }
+        for (const id in all) {
+            const g = all[id], vol = Math.max(...g.nodes.map(n => n.audio.volume)), off = g.nodes.every(n => n.audio.muted);
+            a.push({ volume: Math.min(100, Math.round(vol * 100)), muted: off, title: g.title, icon: K.builtin[g.key] || K.entry(g.key) ? K.iconOf(g.key) : "",
+                     move: v => { for (const n of g.nodes) { if (!n.audio) continue; n.audio.muted = false; n.audio.volume = Math.round(v) / 100 } },
+                     mute: () => { for (const n of g.nodes) if (n.audio) n.audio.muted = !off } });
+        }
+        return a.length ? a : [{ info: "No windows are playing sound" }];
     }
     function inputRows() {   // microphones, for the Sound and Microphone menus
         const def = Pipewire.defaultAudioSource, a = [{ sep: true }, { header: "Input" }];
@@ -528,6 +554,7 @@ PanelWindow {
             const a = [
                 { switchRow: "Sound", on: !S.volMuted, action: () => { if (S.sink) S.sink.muted = !S.sink.muted } },
                 { slider: S.volMuted ? 0 : S.volPct, glyph: volGlyph, move: v => S.setVol(Math.round(v)) },
+                { sep: true }, { header: "Windows" }, ...windowRows(),
                 { sep: true }, { header: "Output" },
             ];
             const def = Pipewire.defaultAudioSink;
@@ -536,8 +563,7 @@ PanelWindow {
                     a.push({ text: n.description || n.nickname || n.name, check: def && n.id === def.id,
                              action: () => Pipewire.preferredDefaultAudioSink = n });
             a.push(...inputRows());
-            a.push({ sep: true }, { info: Theme.pango((S.vol_.tip.split("\n").find(l => l.startsWith("Playing")) || "")) },
-                   { sep: true }, { text: "Sound Settings…", action: () => S.run("pavucontrol") });
+            a.push({ sep: true }, { text: "Sound Settings…", action: () => S.run("pavucontrol") });
             return a;
         }
         case "focus": return [

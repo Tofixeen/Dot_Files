@@ -1518,3 +1518,6 @@ user_pref("browser.tabs.hoverPreview.enabled", false);
  * GPU: scrolling 12.9% -> 4.3%, full screen video 13.4% -> 4.7%, same picture */
 user_pref("gfx.webrender.compositor.force-enabled", true);
 user_pref("gfx.webrender.layer-compositor", false);
+
+/* scroll-flicker 2026-12-26: keyboard scrolling waits for the page to be painted, no blank strips (undo: undo-scroll-flicker) */
+user_pref("apz.keyboard.enabled", false);

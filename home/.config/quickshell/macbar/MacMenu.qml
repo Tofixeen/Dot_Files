@@ -7,6 +7,7 @@ import Quickshell.Wayland
 //   {text, glyph, right, check, disabled, danger, action, keep}   normal row
 //   {switchRow:"Wi-Fi", on, action}                               bold title + switch
 //   {slider:value0..100, glyph, move:fn(v)}                       slider row
+//   {volume:value0..100, title, icon, muted, move:fn(v), mute:fn}  one window's volume: icon, title, slider, mute button
 //   {text, sub:[items]}                                           opens a submenu to the right (▸)
 PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the bar keeps hover tracking
     id: m
@@ -45,7 +46,7 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
     property var parentMenu: null       // set on submenus
     readonly property var rootMenu: parentMenu ? parentMenu.rootMenu : m
     function closeAll() { rootMenu.visible = false }
-    function selectable(i) { const d = items[i]; return d && !d.sep && d.header === undefined && d.info === undefined && d.slider === undefined && !d.disabled && (d.action || d.sub || d.switchRow !== undefined) }
+    function selectable(i) { const d = items[i]; return d && !d.sep && d.header === undefined && d.info === undefined && d.slider === undefined && d.volume === undefined && !d.disabled && (d.action || d.sub || d.switchRow !== undefined) }
     // ---- submenu ----
     property int subIdx: -1
     property real subY: 0
@@ -196,7 +197,7 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
                         property var d: m.items[index] ?? ({})
                         width: col.width
                         sourceComponent: d.sep ? sepC : d.header !== undefined ? headC : d.info !== undefined ? infoC
-                            : d.switchRow !== undefined ? swC : d.slider !== undefined ? slC : rowC
+                            : d.switchRow !== undefined ? swC : d.slider !== undefined ? slC : d.volume !== undefined ? volC : rowC
                         onImplicitWidthChanged: m.fit()
                     }
                 }
@@ -260,6 +261,22 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
             checked: !!d.on; accent: Theme.accent; dark: !m.look.bright
             onToggled: if (d.action && !m.fresh()) d.action()
         }
+    } }
+    Component { id: volC; Item {
+        implicitHeight: 46
+        Image { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 26; height: 26; sourceSize: Qt.size(52, 52); source: d.icon ?? "" }
+        Text { x: 10; width: 26; anchors.verticalCenter: parent.verticalCenter; visible: !d.icon; horizontalAlignment: Text.AlignHCenter; text: "\u{F0387}"; color: m.look.dim; font.family: Theme.sym; font.pixelSize: 20 }
+        Text { x: 46; y: 4; width: pc.x - x - 8; text: d.title ?? ""; textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 1
+            horizontalAlignment: Text.AlignLeft   // Arabic titles too: next to the icon
+            color: m.look.ink; font.family: Theme.font; font.pixelSize: 13 }
+        Text { id: pc; anchors { right: parent.right; rightMargin: 10 } y: 5; text: d.muted ? "Muted" : (d.volume ?? 0) + "%"
+            color: m.look.dim; font.family: Theme.font; font.pixelSize: 12 }
+        MacSlider { x: 38; y: 20; width: parent.width - x - 36; height: 24; ink: m.look.ink
+            value: d.muted ? 0 : d.volume ?? 0; onMoved: v => d.move(v) }
+        Rectangle { anchors { right: parent.right; rightMargin: 6 } y: 21; width: 24; height: 22; radius: 7
+            color: mu.containsMouse ? m.look.hover : "transparent"
+            Text { anchors.centerIn: parent; text: d.muted ? "\u{F075F}" : "\u{F057E}"; color: d.muted ? m.look.dim : m.look.ink; font.family: Theme.sym; font.pixelSize: 14 }
+            MouseArea { id: mu; anchors.fill: parent; hoverEnabled: true; onClicked: if (!m.fresh()) d.mute() } }
     } }
     Component { id: slC; Item {
         implicitHeight: 32
