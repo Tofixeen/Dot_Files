@@ -21,7 +21,7 @@ rfkill block bluetooth &
 # Night Shift starts off; turn it on by hand (Super+Shift+H). "auto" instead of "off" follows the sun
 /home/tofix/.local/bin/nightshift off &
 # Clipboard management
-wl-paste --primary --watch wl-copy cliphist store &
+wl-paste --watch cliphist store &
 # Idle: lock after 5 min, screen off after 10 min, always lock before sleep
 swayidle -w \
 	timeout 300 '/home/tofix/.local/bin/lock.sh' \

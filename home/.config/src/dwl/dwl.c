@@ -528,6 +528,7 @@ static void sessionactive(struct wl_listener *listener, void *data);
 static void setalpha(Client *c, float alpha);
 static void setfloating(Client *c, int floating);
 static void setfullscreen(Client *c, int fullscreen);
+static void cyclelayout(const Arg *arg);
 static void setlayout(const Arg *arg);
 static void setmfact(const Arg *arg);
 static void setmon(Client *c, Monitor *m, uint32_t newtags);
@@ -4447,6 +4448,18 @@ retag(Client *c, uint32_t tags)
 	c->desk = tags & -tags;
 	printstatus();
 	return 1;
+}
+
+void
+cyclelayout(const Arg *arg)
+{
+	/* go arg->i places on in layouts[], round the end */
+	int n = LENGTH(layouts), i;
+
+	if (!selmon)
+		return;
+	i = (int)(selmon->lt[selmon->sellt] - layouts) + arg->i;
+	setlayout(&(Arg){.v = &layouts[(i % n + n) % n]});
 }
 
 void

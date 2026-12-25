@@ -15,7 +15,7 @@ taginit(Monitor *m)
 	for (i = 0; i < TAGCOUNT; i++) {
 		const Layout *lt = taglayouts[i] ? taglayouts[i] : m->lt[0];
 		m->tags[i] = (TagState){
-			/* the other one is for Alt+Space */
+			/* the other one is for setlayout without a layout */
 			.lt = {lt, &layouts[LENGTH(layouts) > 1 && lt != &layouts[1]]},
 			.mfact = m->mfact, .nmaster = m->nmaster,
 		};

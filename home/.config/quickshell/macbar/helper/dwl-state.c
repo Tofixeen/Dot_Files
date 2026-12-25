@@ -1,6 +1,6 @@
 /* dwl-state: prints dwl's state (dwl-ipc-unstable-v2) as one JSON line per
  * change, for the Quickshell bar. Reads commands on stdin:
- *   view MASK | toggleview MASK | clienttag MASK | layout INDEX
+ *   view MASK | toggleview MASK | clienttag MASK | layout INDEX or SYMBOL
  *   look      prints {"look":[...]}: how bright the screen is, 0-255, in 48x27 cells,
  *             so the glass panels can choose light or dark glass (Theme.qml)
  * "dwl-state geometry" prints the focused window as "X,Y WxH" (for grim -g) and exits.
@@ -21,6 +21,8 @@ enum { LW = 48, LH = 27 };
 static struct zdwl_ipc_manager_v2 *mgr;
 static struct wl_output *out;
 static struct zdwl_ipc_output_v2 *ipc;
+static char names[32][32];   /* symbols of dwl's layouts, in its order */
+static unsigned nnames;
 static unsigned ntags, tstate[32], tclients[32], tfocus[32], lay;
 static char title[512], appid[128], sym[32];
 static unsigned active, fullscreen, floating;
@@ -72,7 +74,10 @@ static const struct zdwl_ipc_output_v2_listener olis = {
 };
 
 static void m_tags(void *d, struct zdwl_ipc_manager_v2 *m, uint32_t n) { (void)d; (void)m; ntags = n; }
-static void m_layout(void *d, struct zdwl_ipc_manager_v2 *m, const char *n) { (void)d; (void)m; (void)n; }
+static void m_layout(void *d, struct zdwl_ipc_manager_v2 *m, const char *n) {
+	(void)d; (void)m;
+	if (nnames < 32) snprintf(names[nnames++], sizeof names[0], "%s", n);
+}
 static const struct zdwl_ipc_manager_v2_listener mlis = { .tags = m_tags, .layout = m_layout };
 
 static void cap_end(void) {
@@ -175,6 +180,10 @@ int main(int argc, char **argv) {
 				else if (sscanf(line, "toggleview %u", &v) == 1) zdwl_ipc_output_v2_set_tags(ipc, v, 1);
 				else if (sscanf(line, "clienttag %u", &v) == 1) zdwl_ipc_output_v2_set_client_tags(ipc, 0, v);
 				else if (sscanf(line, "layout %u", &v) == 1) zdwl_ipc_output_v2_set_layout(ipc, v);
+				else if (!strncmp(line, "layout ", 7)) {
+					for (v = 0; v < nnames; v++)
+						if (!strcmp(names[v], line + 7)) { zdwl_ipc_output_v2_set_layout(ipc, v); break; }
+				}
 				else if (!strcmp(line, "look")) look();
 				len -= nl + 1 - line; memmove(line, nl + 1, len + 1);
 			}

@@ -89,7 +89,7 @@ This repo is a **copy** of those files:
 | `Alt+N` / `Alt+Shift+N` | Minimise / bring the last one back |
 | `F11` | Full screen, on its own desktop |
 | `Alt+Shift+Space` | Floating on / off |
-| `Alt+Space` | Back to the previous layout. To choose one: View menu of the bar (Tile, Floating, Monocle, Spiral, Dwindle) |
+| `Alt+Space` | Next layout: Tile, Spiral, Dwindle, Floating, Monocle. To choose one: View menu of the bar |
 | `Alt+B` | Show / hide the menu bar |
 | `Alt+Shift+Q` | Quit dwl (log out) |
 

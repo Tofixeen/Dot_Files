@@ -145,16 +145,16 @@ static const Rule rules[] = {
     {"Gimp_EXAMPLE", NULL, 0, 1, -1, 0},
 };
 
-/* layout(s) */
+/* layout(s); Alt+Space goes through them in this order */
 static const Layout layouts[] = {
     /* symbol     arrange function */
     {"[]=", tile},
-    {"><>", NULL}, /* no layout function means floating behavior */
-    {"[M]", monocle},
     {"[@]", spiral},   /* fibonacci.h */
     {"[\\]", dwindle}, /* fibonacci.h */
+    {"><>", NULL}, /* no layout function means floating behavior */
+    {"[M]", monocle},
 };
-/* the layout each tag starts with, e.g. [0] = &layouts[1] makes tag 1 floating;
+/* the layout each tag starts with, e.g. [0] = &layouts[3] makes tag 1 floating;
  * tags that are not listed start with the one of the monitor rule below */
 static const Layout *const taglayouts[TAGCOUNT] = {
     [0] = NULL,
@@ -328,7 +328,7 @@ static const Key keys[] = {
     {MODKEY, XKB_KEY_Return, zoom, {0}},
     {MODKEY, XKB_KEY_Tab, view, {0}},
     {MODKEY | WLR_MODIFIER_SHIFT, XKB_KEY_c, killclient, {0}},
-    {MODKEY, XKB_KEY_space, setlayout, {0}},
+    {MODKEY, XKB_KEY_space, cyclelayout, {.i = +1}}, /* next in layouts[] */
     {MODKEY | WLR_MODIFIER_SHIFT, XKB_KEY_space, togglefloating, {0}},
     {0, XKB_KEY_F11, togglefullscreen, {0}},
     {0, XKB_KEY_XF86Keyboard, togglefullscreen, {0}}, /* F11 with Fn lock off */

@@ -298,11 +298,11 @@ PanelWindow {
         }
         case "view": return [
             { header: "Layout" },
-            { text: "Tile", glyph: "\u{F0570}", check: D.symbol.startsWith("[]="), action: () => D.send("layout 0") },
-            { text: "Floating", glyph: "\u{F05AF}", check: D.symbol.startsWith("><>"), action: () => D.send("layout 1") },
-            { text: "Monocle", glyph: "\u{F0293}", check: D.symbol.startsWith("[M]"), action: () => D.send("layout 2") },
-            { text: "Spiral", glyph: "\u{F0574}", check: D.symbol.startsWith("[@]"), action: () => D.send("layout 3") },
-            { text: "Dwindle", glyph: "\u{F0E6B}", check: D.symbol.startsWith("[\\]"), action: () => D.send("layout 4") },
+            { text: "Tile", glyph: "\u{F0570}", check: D.symbol.startsWith("[]="), action: () => D.send("layout []=") },
+            { text: "Floating", glyph: "\u{F05AF}", check: D.symbol.startsWith("><>"), action: () => D.send("layout ><>") },
+            { text: "Monocle", glyph: "\u{F0293}", check: D.symbol.startsWith("[M]"), action: () => D.send("layout [M]") },
+            { text: "Spiral", glyph: "\u{F0574}", check: D.symbol.startsWith("[@]"), action: () => D.send("layout [@]") },
+            { text: "Dwindle", glyph: "\u{F0E6B}", check: D.symbol.startsWith("[\\]"), action: () => D.send("layout [\\]") },
             { sep: true },
             { text: "Next Layout", action: () => S.run(S.home + "/.local/bin/dwl-cyclelayout") },
             { text: "Previous Layout", action: () => S.run(S.home + "/.local/bin/dwl-cyclelayout -p") },
