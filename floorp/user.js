@@ -1287,9 +1287,9 @@ user_pref("privacy.clearOnShutdown.cookies", false);
 user_pref("privacy.clearOnShutdown.history", false);
 user_pref("privacy.clearOnShutdown.sessions", false);
 
-// Restore tabs and windows from previous session on startup
-user_pref("browser.startup.page", 3);
-user_pref("browser.sessionstore.resume_from_crash", true);
+// Start with an empty window: previous tabs are not reopened, also not after a crash (undo: undo-floorp-notabs)
+user_pref("browser.startup.page", 0);
+user_pref("browser.sessionstore.resume_from_crash", false);
 // Reduce disk writing frequency for session store to save CPU & battery (every 120s instead of 15s)
 user_pref("browser.sessionstore.interval", 120000);
 
