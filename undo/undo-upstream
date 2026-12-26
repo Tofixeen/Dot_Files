@@ -1,0 +1,15 @@
+#!/bin/sh
+# Undo of 2026-12-24: dwl on the newest upstream code, scenefx bug fixes.
+# Run before undo-pertag. Log out and in again afterwards.
+set -e
+B="$HOME/.local/share/config-history/dwl-pre-upstream"; D="$HOME/.config/src/dwl"
+for f in dwl.bin libscenefx-0.5.so include src/dwl.c src/config.h src/.git; do
+	[ -e "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+[ ! -e "$D.after-upstream" ] || { echo "$D.after-upstream is in the way. Nothing was changed."; exit 1; }
+mv "$D" "$D.after-upstream" # kept, with any later edits
+cp -a "$B/src" "$D"
+cp -a "$B/include/." "$HOME/.local/include/scenefx-0.5/"
+cp "$B/libscenefx-0.5.so" "$HOME/.local/lib/.sfx.new" && mv "$HOME/.local/lib/.sfx.new" "$HOME/.local/lib/libscenefx-0.5.so"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

@@ -1,0 +1,9 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Put back dwl and scenefx as they were before the GPU saving of 2026-12-21. Log out afterwards.
+set -e
+B=$HOME/.local/share/config-history/dwl-pre-gpu-saving
+cp -p "$B/bin/dwl" "$HOME/.local/bin/.dwl.new"; mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp -p "$B/lib/libscenefx-0.5.so" "$HOME/.local/lib/.sfx.new"; mv "$HOME/.local/lib/.sfx.new" "$HOME/.local/lib/libscenefx-0.5.so"
+cp -p "$B/src/dwl.c" "$HOME/.config/src/dwl/dwl.c"
+echo "Old dwl restored. Log out and in again to use it."

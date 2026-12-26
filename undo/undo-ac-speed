@@ -1,0 +1,6 @@
+#!/bin/sh
+# Undo of 2026-12-25: with the charger in, the processor speeds up sooner (balance_performance instead of balance_power).
+set -e
+doas sed -i 's/^CPU_ENERGY_PERF_POLICY_ON_PRF=balance_performance$/CPU_ENERGY_PERF_POLICY_ON_PRF=balance_power/' /etc/tlp.d/01-power.conf
+[ "$(cat /run/power-mode 2>/dev/null)" != ac ] || for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference; do echo balance_power | doas tee "$f" >/dev/null; done
+echo "Done. No logout needed."

@@ -1,0 +1,15 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: resizing floating windows by their edges, and Dock clicks that hide/restore an app's windows.
+# Run before undo-dock. The Dock changes at once; log out and in again for the old window manager.
+set -e
+B="$HOME/.local/share/config-history"; D="$HOME/.config/src/dwl"
+for f in "$B/dwl-pre-edge/dwl.bin" "$B/dwl-pre-edge/dwl.c" "$B/.config/quickshell/macbar.pre-dockclick/Dock.qml"; do
+	[ -s "$f" ] || { echo "Backup missing: $f. Nothing was changed."; exit 1; }
+done
+cp "$B"/dwl-pre-edge/*.c "$B"/dwl-pre-edge/*.h "$B/dwl-pre-edge/Makefile" "$D/"
+rm -f "$D/edge.h"
+cp "$B/dwl-pre-edge/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp "$B/.config/quickshell/macbar.pre-dockclick/Dock.qml" "$HOME/.config/quickshell/macbar/Dock.qml"
+echo "Done. Log out and in again to finish."

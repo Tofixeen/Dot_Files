@@ -1,0 +1,9 @@
+#!/bin/sh
+# Undo of 2026-12-26: Files is a floating, centred window again instead of filling the desktop. Run it before undo-edgehold.
+# Log out and in again to finish.
+set -e
+B="$HOME/.local/share/config-history/firstfill-pre"
+for f in config.h config.def.h dwl.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+for f in config.h config.def.h; do cat "$B/$f" > "$HOME/.config/src/dwl/$f"; done
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

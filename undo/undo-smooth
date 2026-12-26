@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-25 (evening): slower CPU in Low Power, a new wallpaper every minute on battery too, tlp-pd allowed again.
+set -e
+H=$HOME/.local/share/config-history
+doas sed -i 's/^CPU_ENERGY_PERF_POLICY_ON_SAV=balance_power$/CPU_ENERGY_PERF_POLICY_ON_SAV=power/; s/^CPU_MAX_PERF_ON_SAV=47$/CPU_MAX_PERF_ON_SAV=40/' /etc/tlp.d/01-power.conf
+cp -p "$H/wallpaper-cycle.pre-smooth" "$HOME/.local/bin/look/wallpaper-cycle.new"
+mv "$HOME/.local/bin/look/wallpaper-cycle.new" "$HOME/.local/bin/look/wallpaper-cycle"
+doas systemctl unmask tlp-pd.service
+[ "$(cat /run/power-mode 2>/dev/null)" != saver ] || doas tlp power-saver >/dev/null 2>&1 || true
+echo "Done. The wallpaper part starts at the next login."

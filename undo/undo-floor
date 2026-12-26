@@ -1,0 +1,6 @@
+#!/bin/sh
+# Undo of 2026-12-25 (night): on battery the CPU no longer starts below 40% (1.4 GHz) when a page needs it.
+set -e
+doas sed -i 's/^CPU_MIN_PERF_ON_BAL=40$/CPU_MIN_PERF_ON_BAL=0/; s/^CPU_MIN_PERF_ON_SAV=40$/CPU_MIN_PERF_ON_SAV=0/' /etc/tlp.d/01-power.conf
+doas sh -c 'echo 0 > /sys/devices/system/cpu/intel_pstate/min_perf_pct'
+echo "Done. Web pages react a little slower on battery again, about 0.2 W less."

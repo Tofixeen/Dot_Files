@@ -1,0 +1,6 @@
+#!/bin/sh
+# Undo of 2026-12-26: the system assumes 1000 DPI for the Logitech G102 again (pointer faster). Plug the mouse in again after it.
+set -e
+doas rm -f /etc/udev/rules.d/71-mouse-dpi.rules /usr/local/bin/mouse-dpi
+doas udevadm control --reload
+echo "Done. Unplug the mouse and plug it in again."

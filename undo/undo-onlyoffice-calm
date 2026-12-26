@@ -1,0 +1,5 @@
+#!/bin/sh
+# Undo of 2026-12-26: OnlyOffice starts without the helper that slows its keyboard layout check.
+rm -f ~/.local/share/applications/onlyoffice-desktopeditors.desktop ~/.local/share/onlyoffice-calm/calm.so ~/.local/share/onlyoffice-calm/calm.c
+rmdir ~/.local/share/onlyoffice-calm 2>/dev/null
+echo "Done. Restart OnlyOffice."

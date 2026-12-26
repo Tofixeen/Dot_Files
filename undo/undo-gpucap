@@ -1,0 +1,8 @@
+#!/bin/sh
+# Undo of 2026-12-26: GPU limits back to the lines TLP rejected (GPU up to 1100 MHz on battery).
+# Only the four GPU lines are changed; later edits to the file stay.
+set -e
+doas sed -i -E 's/^(INTEL_GPU_MIN_FREQ_ON_(PRF|BAL|SAV))=300$/\1=0/; s/^INTEL_GPU_BOOST_FREQ_ON_SAV=350$/INTEL_GPU_BOOST_FREQ_ON_SAV=0/' /etc/tlp.d/01-power.conf
+G=$(ls -d /sys/class/drm/card*/gt_max_freq_mhz | head -1); G=${G%/*}
+doas sh -c "cat $G/gt_RP0_freq_mhz > $G/gt_max_freq_mhz; cat $G/gt_RP0_freq_mhz > $G/gt_boost_freq_mhz"
+echo "Done. The GPU is uncapped on battery again."

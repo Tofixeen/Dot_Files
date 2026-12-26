@@ -1,0 +1,7 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# restores dwl from before the unified macOS-style animations (2026-12-22)
+H=~/.local/share/config-history/dwl-pre-consistent-anim
+cp $H/src/dwl.c $H/src/config.h ~/.config/src/dwl/
+cp $H/dwl.bin ~/.local/bin/dwl.new && mv ~/.local/bin/dwl.new ~/.local/bin/dwl
+echo "restored; log out and back in"

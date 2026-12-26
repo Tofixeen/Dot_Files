@@ -1,0 +1,16 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: clear macOS glass (light menus, clear widgets, light banners, shadows) and the widget animation fix.
+# Run before undo-edge. The bar and banners change at once; log out and in again for the old window manager.
+set -e
+H="$HOME/.local/share/config-history"; D="$HOME/.config/src/dwl"; L="$HOME/.config/quickshell/macbar"
+for f in "$H/dwl-pre-notifshadow/dwl.bin" "$H/dwl-pre-notifshadow/dwl.c" "$H/.config/quickshell/macbar.pre-clearglass/Bar.qml" "$H/glass-pre/theme"; do
+	[ -s "$f" ] || { echo "Backup missing: $f. Nothing was changed."; exit 1; }
+done
+cp "$H"/dwl-pre-notifshadow/*.c "$H"/dwl-pre-notifshadow/*.h "$H/dwl-pre-notifshadow/Makefile" "$D/"
+cp "$H/dwl-pre-notifshadow/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp "$H"/.config/quickshell/macbar.pre-clearglass/*.qml "$L/"
+cp "$H/glass-pre/theme" "$HOME/.config/scripts/theme"; cp "$H/glass-pre/mako" "$HOME/.cache/theme/mako"; makoctl reload || true
+sleep 1; touch "$L/shell.qml"
+echo "Done. Log out and in again to finish."

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Undo of 2026-12-24: the genie finds the icon right after logging in (saved icon places, target may move), fonts loaded at start.
+# Run before undo-upstream. Log out and in again afterwards.
+set -e
+B="$HOME/.local/share/config-history/genie-aim-pre"; D="$HOME/.config/src/dwl"
+for f in dwl.bin dwl.c genie.h dock.h title.h Dock.qml; do
+	[ -e "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+for f in dwl.c genie.h dock.h title.h; do cp "$B/$f" "$D/$f"; done
+cp "$B/Dock.qml" "$HOME/.config/quickshell/macbar/Dock.qml"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+rm -f "$HOME/.local/state/macbar/places"
+echo "Done. Log out and in again to finish."

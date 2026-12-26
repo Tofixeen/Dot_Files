@@ -1,0 +1,16 @@
+#!/bin/sh
+# Undo of the many-monitors work of 2026-12-26: Dock, Spotlight and shortcuts per monitor, the "displays" command.
+# Run it before undo-mactitle and older ones. The bar changes at once; log out and in again for dwl.
+set -e
+B="$HOME/.local/share/config-history/monitors-pre"; Q="$HOME/.config/quickshell/macbar"
+for f in dwl/dwl.c dwl/space.h dwl/config.h dwl/config.def.h dwl/dwl.bin dwl-state.bin kanshi/config macbar/shell.qml macbar/helper/dwl-state.c; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+for f in dwl.c space.h config.h config.def.h; do cat "$B/dwl/$f" > "$HOME/.config/src/dwl/$f"; done
+cp "$B/dwl/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp "$B/dwl-state.bin" "$HOME/.local/bin/.ds.new" && mv "$HOME/.local/bin/.ds.new" "$HOME/.local/bin/dwl-state"
+cp "$B/macbar/helper/dwl-state.c" "$Q/helper/"; cp "$B/dwl-state.bin" "$Q/helper/dwl-state"
+for f in Dwl Dock Spotlight AppsGrid ControlCenter Widgets Osd Notifications Bar shell; do cp "$B/macbar/$f.qml" "$Q/$f.qml"; done
+cat "$B/kanshi/config" > "$HOME/.config/kanshi/config"
+rm -f "$Q/DwlScreen.qml" "$HOME/.local/bin/displays" "$HOME/.local/bin/session/displays"
+echo "Done. Log out and in again to finish."

@@ -1,0 +1,10 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Put back dwl as it was before the macOS genie minimise (2026-12-22). Log out afterwards.
+set -e
+B=$HOME/.local/share/config-history/dwl-pre-genie
+cp -p "$B/dwl.bin" "$HOME/.local/bin/.dwl.new"; mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp -p "$B"/src/* "$HOME/.config/src/dwl/"
+cp -p "$HOME/.local/share/config-history/.config/quickshell/macbar/Bar.qml.pre-genie" "$HOME/.config/quickshell/macbar/Bar.qml"
+echo "Restored. Log out and in again to use it."

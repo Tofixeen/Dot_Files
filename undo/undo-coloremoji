@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-24: coloured emoji in Super+; and pasting the chosen one. Log out and in again to finish.
+set -e
+B="$HOME/.local/share/config-history"; M="$HOME/.config/quickshell/macbar"
+[ -s "$B/Spotlight.qml.pre-coloremoji" ] || { echo "Backup missing. Nothing was changed."; exit 1; }
+cp "$B/Spotlight.qml.pre-coloremoji" "$M/Spotlight.qml"
+cp "$B/macbar-helper-Makefile.pre-coloremoji" "$M/helper/Makefile"
+rm -f "$HOME/.local/bin/paste-key" "$M"/helper/paste-key* "$M"/helper/virtual-keyboard-unstable-v1*
+rm -rf "$HOME/.local/share/fonts/NotoColorEmoji"; fc-cache -f "$HOME/.local/share/fonts"
+echo "Done. Log out and in again to finish."

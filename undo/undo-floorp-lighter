@@ -1,0 +1,8 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Floorp draws its window as before 2026-12-24 (independent of the other undo scripts). Close Floorp first.
+pgrep -x floorp >/dev/null && { echo "Close Floorp first, then run this again."; exit 1; }
+P=$HOME/.floorp/migrated.dev-edition
+sed -i '/^\/\* lighter-video 2026-12-24/,/layer-compositor", false);$/d' "$P/user.js"
+sed -i '/"gfx.webrender.compositor.force-enabled"/d; /"gfx.webrender.layer-compositor"/d' "$P/prefs.js"
+echo "Floorp: old drawing mode again. Remove the add-on 'YouTube frame rate follows the screen' in about:addons."

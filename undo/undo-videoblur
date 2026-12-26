@@ -1,0 +1,12 @@
+#!/bin/sh
+# Undo of 2026-12-25: floating windows over a playing video show the wallpaper blur instead of a live one.
+# Run before undo-upstream. Log out and in again afterwards.
+# The old program also lacks the config.h edits of that morning (it was built before them).
+set -e
+B="$HOME/.local/share/config-history/dwl-pre-videoblur"; D="$HOME/.config/src/dwl"
+for f in dwl.bin dwl.c config.h config.def.h; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+cp "$B/dwl.c" "$B/config.h" "$B/config.def.h" "$D/"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

@@ -1,0 +1,4 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Back to mpv's default scalers (independent of the other undo scripts)
+cp ~/.local/share/config-history/.config/mpv/mpv.conf.pre-lightgpu ~/.config/mpv/mpv.conf && echo "mpv: default scalers again"

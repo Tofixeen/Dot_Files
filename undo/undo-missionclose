@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-25: close button in Mission Control and the Desktop Switches (deskswitch).
+set -e
+B="$HOME/.local/share/config-history/mission-pre-close"
+for f in mission.h dwl.c config.h config.def.h dwl shell.qml Dock.qml Bar.qml; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/mission.h" "$B/dwl.c" "$B/config.h" "$B/config.def.h" "$HOME/.config/src/dwl/"
+cp "$B/dwl" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp "$B/Bar.qml" "$B/Dock.qml" "$B/shell.qml" "$HOME/.config/quickshell/macbar/"
+rm -f "$HOME/.local/bin/deskswitch" "$HOME/.local/bin/session/deskswitch" "$HOME/.config/deskswitches"
+echo "Done. Log out and in again to finish."

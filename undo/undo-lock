@@ -1,0 +1,14 @@
+#!/bin/sh
+# Undo of 2026-12-25: new lock screen (fades, screen-power, lock after 10 min, src/dwl/lock.h).
+# Run before undo-cyclelayout. Log out and in again afterwards. The guide (~/explain.txt) is not changed back.
+set -e
+B="$HOME/.local/share/config-history/lock-pre"; D="$HOME/.config/src/dwl"
+for f in dwl.bin dwl.c config.h config.def.h Makefile helper-Makefile lock.sh autostart.sh maclock/shell.qml maclock/Face.qml; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+cp "$B/dwl.c" "$B/config.h" "$B/config.def.h" "$B/Makefile" "$D/"; rm -f "$D/lock.h"
+cp "$B/helper-Makefile" "$HOME/.config/quickshell/macbar/helper/Makefile"
+cp "$B/lock.sh" "$B/autostart.sh" "$HOME/.local/bin/session/"
+cp "$B/maclock/shell.qml" "$B/maclock/Face.qml" "$HOME/.config/quickshell/maclock/"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

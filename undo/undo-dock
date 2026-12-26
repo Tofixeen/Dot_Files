@@ -1,0 +1,17 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Back to the desktop without the Dock, as it was before 2026-12-23 (run before undo-spotlight and undo-fulltitle).
+# The bar changes at once; log out and in again for the old window manager.
+set -e
+B="$HOME/.local/share/config-history"; Q="$HOME/.config/quickshell/macbar"
+for f in "$B/dwl-pre-dock/dwl.bin" "$B/.config/quickshell/macbar.pre-dock/shell.qml"; do
+	[ -s "$f" ] || { echo "Backup missing: $f. Nothing was changed."; exit 1; }
+done
+cp "$B"/dwl-pre-dock/*.c "$B"/dwl-pre-dock/*.h "$HOME/.config/src/dwl/"
+cp "$B/dwl-pre-dock/Makefile" "$HOME/.config/src/dwl/"
+cp "$B/dwl-pre-dock/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp "$B"/.config/quickshell/macbar.pre-dock/*.qml "$Q/"
+rm -f "$Q/Dock.qml" "$Q/DockFan.qml" "$HOME/.config/src/dwl/dock.h"; rm -rf "$Q/icons"
+touch "$Q/shell.qml"
+echo "Done: the Dock is gone. Log out and in again to finish."

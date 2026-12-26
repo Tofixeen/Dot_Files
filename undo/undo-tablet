@@ -1,0 +1,13 @@
+#!/bin/sh
+# Undo of 2026-12-26: the graphics tablet covers the screens as before. Run it before undo-monitors.
+# Log out and in again to finish.
+set -e
+B="$HOME/.local/share/config-history/tablet-pre"
+for f in dwl.c config.h config.def.h dwl.bin settings.json plugged.conf; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+for f in dwl.c config.h config.def.h; do cat "$B/$f" > "$HOME/.config/src/dwl/$f"; done
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cat "$B/plugged.conf" > "$HOME/.config/systemd/user/opentabletdriver.service.d/plugged.conf"
+cat "$B/settings.json" > "$HOME/.config/OpenTabletDriver/settings.json"
+rm -f "$HOME/.local/bin/tablet-area" "$HOME/.local/bin/session/tablet-area"
+systemctl --user daemon-reload
+echo "Done. Log out and in again to finish."

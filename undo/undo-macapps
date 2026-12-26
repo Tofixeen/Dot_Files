@@ -1,0 +1,18 @@
+#!/bin/sh
+# Undo of 2026-12-26: the look of Files in the other GTK and Qt apps, and one set of
+# window buttons in Code, Obsidian and OnlyOffice. Run it before undo-mactitle,
+# with those three apps closed.
+set -e
+B="$HOME/.local/share/config-history/macapps-pre"
+for f in theme gtk3.css gtk4.css; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+cat "$B/theme" > "$HOME/.local/bin/look/theme"
+cat "$B/gtk3.css" > "$HOME/.config/gtk-3.0/gtk.css"
+cat "$B/gtk4.css" > "$HOME/.config/gtk-4.0/gtk.css"
+sed -i '/"window.controlsStyle": "hidden"/d' "$HOME/.config/Code - OSS/User/settings.json"
+sed -i ':a;N;$!ba;s/,\([[:space:]]*}[[:space:]]*\)$/\1/' "$HOME/.config/Code - OSS/User/settings.json"
+sed -i 's/"frame":"native"/"frame":"custom"/' "$HOME/.config/obsidian/obsidian.json"
+sed -i 's/^titlebar=native/titlebar=custom/' "$HOME/.config/onlyoffice/DesktopEditors.conf"
+"$HOME/.local/bin/theme" "$(cat "$HOME/.cache/theme/source")" -f
+echo "Done. Apps opened from now on have the old look."

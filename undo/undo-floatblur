@@ -1,0 +1,12 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: floating windows blur the windows behind them instead of only the wallpaper.
+# Run before undo-keys2. Log out and in again afterwards.
+set -e
+B="$HOME/.local/share/config-history/dwl-pre-floatblur"; D="$HOME/.config/src/dwl"
+for f in dwl.bin dwl.c genie.h; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+cp "$B/dwl.c" "$B/genie.h" "$D/"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

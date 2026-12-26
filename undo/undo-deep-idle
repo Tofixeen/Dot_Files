@@ -1,0 +1,8 @@
+#!/bin/sh
+# Undo of 2026-12-23: deep processor sleep states (deep-idle.service). Works at once, no logout.
+set -e
+doas /usr/local/bin/deep-idle off
+doas systemctl disable deep-idle.service
+doas rm /etc/systemd/system/deep-idle.service /usr/local/bin/deep-idle
+doas systemctl daemon-reload
+echo "Done."

@@ -1,0 +1,9 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Back to the flameshot screenshot scripts, from before 2026-12-22 23:20 (run before undo-fulltitle). Log out afterwards.
+set -e
+B=$HOME/.local/share/config-history/shot-pre-satty
+for m in area window full; do rm -f "$HOME/.config/scripts/shot-$m"; cp -a "$B/shot-$m" "$HOME/.config/scripts/"; done
+cp "$B/dwl/config.h" "$B/dwl/config.def.h" "$HOME/.config/src/dwl/"
+cp "$B/dwl/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Restored (needs flameshot installed). Log out and in again."

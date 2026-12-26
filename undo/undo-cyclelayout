@@ -1,0 +1,11 @@
+#!/bin/sh
+# Undo of 2026-12-25: Alt+Space goes through all layouts (cyclelayout in src/dwl/dwl.c).
+# Run before undo-fibonacci. Log out and in again afterwards. The bar's View menu works with both.
+set -e
+B="$HOME/.local/share/config-history/dwl-pre-cyclelayout"; D="$HOME/.config/src/dwl"
+for f in dwl.bin dwl.c config.h config.def.h pertag.h; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+for f in dwl.c config.h config.def.h pertag.h; do cp "$B/$f" "$D/"; done
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

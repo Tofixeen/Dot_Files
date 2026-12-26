@@ -1,0 +1,8 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Put back dwl as it was before the pointer freeze fix of 2026-12-21. Log out afterwards.
+set -e
+B=$HOME/.local/share/config-history/dwl-pre-pointer
+cp -p "$B/dwl" "$HOME/.local/bin/.dwl.new"; mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp -p "$B"/src/* "$HOME/.config/src/dwl/"
+echo "Restored. Log out and in again to use it."

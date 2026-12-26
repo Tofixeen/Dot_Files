@@ -1,0 +1,6 @@
+#!/bin/sh
+# Undo of 2026-12-26: turbo off again with the charger in.
+set -e
+doas install -m755 -o root -g root "$HOME/.local/share/config-history/rapl-cap.pre-acturbo" /usr/local/bin/rapl-cap
+doas systemctl restart rapl-cap.service
+echo "Done. Turbo is off again on the charger."

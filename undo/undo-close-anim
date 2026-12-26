@@ -1,0 +1,8 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# restores dwl from before the macOS close animation (2026-12-21)
+H=~/.local/share/config-history/.config/src/dwl
+cp $H/dwl.c.pre-close-anim ~/.config/src/dwl/dwl.c
+cp $H/config.h.pre-close-anim ~/.config/src/dwl/config.h
+cp $H/dwl.bin.pre-close-anim ~/.local/bin/dwl.new && mv ~/.local/bin/dwl.new ~/.local/bin/dwl
+echo "restored; log out and back in"

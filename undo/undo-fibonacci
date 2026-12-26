@@ -1,0 +1,13 @@
+#!/bin/sh
+# Undo of 2026-12-25: spiral and dwindle layouts in dwl (src/dwl/fibonacci.h) and in the bar's View menu.
+# Run after undo-cyclelayout, before undo-videoblur. Log out and in again afterwards.
+set -e
+B="$HOME/.local/share/config-history/dwl-pre-fibonacci"; D="$HOME/.config/src/dwl"
+for f in dwl.bin dwl.c config.h config.def.h Makefile; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+for f in dwl.c config.h config.def.h Makefile; do cp "$B/$f" "$D/"; done
+rm -f "$D/fibonacci.h"
+sed -i '/text: "\(Spiral\|Dwindle\)"/d' "$HOME/.config/quickshell/macbar/Bar.qml"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

@@ -1,0 +1,9 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Back to windows without title bars, from before 2026-12-22 (run before undo-mesh-genie). Log out afterwards.
+set -e
+B=$HOME/.local/share/config-history/dwl-pre-titlebar
+cp "$B/dwl.c" "$B/config.h" "$B/client.h" "$B/genie.h" "$B/Makefile" "$HOME/.config/src/dwl/"
+rm -f "$HOME/.config/src/dwl/title.h"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Restored. Log out and in again."

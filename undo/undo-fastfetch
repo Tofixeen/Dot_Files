@@ -1,0 +1,8 @@
+#!/bin/sh
+# Undo of 2026-12-25: fastfetch only in the terminal scratchpad, with its own theme.
+# Puts back fastfetch in every terminal with its standard look; other .zshrc changes stay.
+set -e
+Z="$HOME/.config/zsh/.zshrc"
+sed -i -e '/^# fastfetch only in the terminal scratchpad/d' -e 's/^if .*spterm.*then fastfetch; fi$/fastfetch/' "$Z"
+rm -f "$HOME/.config/fastfetch/config.jsonc"
+echo "Done. New terminals show the standard fastfetch."

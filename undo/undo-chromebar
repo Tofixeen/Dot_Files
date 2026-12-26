@@ -1,0 +1,5 @@
+#!/bin/sh
+# Undo of 2026-12-25: browser menus and the ChatGPT, windows, Focus, Now Playing and Claude icons in the menu bar.
+set -e
+B="$HOME/.local/share/config-history/bar-pre-chrome/Bar.qml"; [ -s "$B" ] || { echo "Backup missing: $B. Nothing was changed."; exit 1; }
+cp "$B" "$HOME/.config/quickshell/macbar/Bar.qml"; echo "Done. The bar reloads by itself."

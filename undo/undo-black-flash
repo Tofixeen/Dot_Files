@@ -1,0 +1,9 @@
+#!/bin/sh
+# Undo of 2026-12-26: the loading spinner in Floorp's tabs stands still again (the black flash between sites comes back).
+# Only this change is taken out, later changes to the file stay. Restart Floorp afterwards.
+F=${1:-$HOME/.floorp/migrated.dev-edition/chrome/userChrome.css}
+grep -q '^/\* black-flash 2026-12-26' "$F" || { echo "Nothing to undo in $F."; exit 1; }
+sed -i '/^\/\* black-flash 2026-12-26/,/^}$/d
+/^\*, \*::before, \*::after {$/a\
+    animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;' "$F"
+echo "Done. Restart Floorp."

@@ -1,0 +1,27 @@
+#!/bin/sh
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Put back everything as it was before the macOS theme (2026-12-21).
+set -e
+B=$HOME/.local/share/pre-macos-backup; P=$HOME/.floorp/migrated.dev-edition
+for b in dwl st; do cp "$B/home/$b" "$HOME/.local/bin/$b.new"; mv "$HOME/.local/bin/$b.new" "$HOME/.local/bin/$b"; done
+rm -f "$HOME/.config/scripts/spf"   # needs the st that draws pictures
+[ "$1" = dwl ] && { echo "old dwl and st restored"; exit; }
+for d in src/dwl src/st waybar mako rofi gtk-3.0 gtk-4.0; do mkdir -p "$HOME/.config/$d"; cp -a "$B/$d/." "$HOME/.config/$d/"; done
+cp -a "$B/scripts/." "$HOME/.config/scripts/"
+cp -a "$B/scripts/lock.sh" "$HOME/.config/scripts/"
+cp -a "$B/fonts.conf" "$HOME/.config/fontconfig/"
+cp -a "$B/floorp/." "$P/"
+# apps
+A=$B/apps; C=$HOME/.config
+cp "$A/init.lua" "$C/nvim/"; cp "$A/config.toml" "$C/superfile/"; cp "$A/prefs_user.config" "$C/sioyek/"
+cp -a "$A/xsettingsd/." "$C/xsettingsd/"; cp "$A/qt5ct/qt5ct.conf" "$C/qt5ct/"; cp "$A/qt6ct/qt6ct.conf" "$C/qt6ct/"
+cp "$A/.gtkrc-2.0" "$HOME/"; cp "$A/autostart.sh" "$HOME/.local/bin/autostart.sh"
+cp "$A/obsidian/appearance.json" "$HOME/Documents/obsidian-NOTES/.obsidian/"
+for f in "$C/Code - OSS/User/settings.json"; do jq --indent 4 'del(."workbench.colorCustomizations")' "$f" > "$f.new" && cat "$f.new" > "$f"; rm -f "$f.new"; done
+: > "$C/vesktop/settings/quickCss.css"
+cp "$A/mpv.conf" "$C/mpv/"; cp "$A/zshrc" "$C/zsh/.zshrc"; rm -f "$C/foot/foot.ini" "$C/rofi/menu.rasi" "$C/rofi/spotlight.rasi"
+I=org.gnome.desktop.interface
+gsettings set $I icon-theme Oxygen; gsettings set $I accent-color blue
+gsettings set $I font-name 'Adwaita Sans 11'; gsettings set $I document-font-name 'Adwaita Sans 12'
+gsettings set org.gnome.desktop.wm.preferences button-layout 'appmenu:close'
+echo "Restored. Log out and back in, and restart Floorp."

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-25 (night): turbo with the charger in, wallpapers without stored copies, PDF plugin of Claude Code on.
+# Run this before undo-smooth.
+set -e
+H=$HOME/.local/share/config-history L=$HOME/.local/bin/look
+doas sed -i 's/^CPU_BOOST_ON_PRF=0$/CPU_BOOST_ON_PRF=1/; s/^CPU_HWP_DYN_BOOST_ON_PRF=0$/CPU_HWP_DYN_BOOST_ON_PRF=1/' /etc/tlp.d/01-power.conf
+doas sed -i 's/^  ac)      turbo=1;/  ac)      turbo=0;/; s/^# (turbo=1 below means NO turbo) 3 modes: ac = no turbo/# 3 modes: ac = turbo/' /usr/local/bin/rapl-cap
+for f in set-wallpaper lockwall theme; do cp -p "$H/$f.pre-12h" "$L/$f.new"; mv "$L/$f.new" "$L/$f"; done
+claude plugin enable pdf-viewer@synced || true
+echo "Done. Turbo is back at the next plug-in. Stored pictures are in ~/.cache/walls and can be deleted."

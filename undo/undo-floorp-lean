@@ -1,0 +1,9 @@
+#!/bin/sh
+# Undo the lean settings of 2026-12-21 (website animations stay on). Close Floorp first.
+set -e
+pgrep -f "^/usr/lib/floorp/floorp" >/dev/null && { echo "Close Floorp first."; exit 1; }
+P=$HOME/.floorp/migrated.dev-edition
+cp -p "$HOME/.local/share/config-history/floorp-pre-lean/user.js" "$P/user.js"
+# without these lines Floorp uses its defaults again
+sed -i -E '/^user_pref\("(browser\.ml\.(enable|chat\.enabled|linkPreview\.enabled)|browser\.tabs\.(groups\.smart|hoverPreview)\.enabled|floorp\.memory\.idleReclaim)",/d' "$P/prefs.js"
+echo "Restored. Start Floorp again."

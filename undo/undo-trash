@@ -1,0 +1,12 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: Trash icons in the Dock and the gvfs service that trash:/// needs. Run before undo-tahoe.
+set -e
+B="$HOME/.local/share/config-history/macbar.pre-trash"; L="$HOME/.config/quickshell/macbar"
+for f in Dock.qml SOURCE; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/Dock.qml" "$L/Dock.qml"
+cp "$B/SOURCE" "$L/icons/SOURCE"
+rm -f "$L/icons/user-trash.png" "$L/icons/user-trash-full.png"
+systemctl --user mask gvfs-daemon.service
+echo "Done. The Trash folder will stop opening after the next login."

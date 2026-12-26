@@ -1,0 +1,4 @@
+#!/bin/sh
+# Bring back YouTube's Ambient mode glow (hidden 2026-12-22 to save GPU). Restart Floorp afterwards.
+C=$HOME/.floorp/migrated.dev-edition/chrome/userContent.css
+sed -i '/^\/\* youtube-glow:/,/^}/d' "$C" && echo "Restored. Restart Floorp."

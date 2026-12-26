@@ -1,0 +1,11 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: own icons for apps that borrowed another app's picture (DbGate, Azure Data Studio, ...).
+set -e
+B="$HOME/.local/share/config-history/appicons-pre"; T="$HOME/.local/share/icons"
+[ -L "$B/dbgate.svg" ] || { echo "Backup missing: $B. Nothing was changed."; exit 1; }
+for f in "$B"/*.svg; do rm -f "$T/WhiteSur/apps/scalable/$(basename "$f")"; cp -P "$f" "$T/WhiteSur/apps/scalable/"; done
+for t in WhiteSur WhiteSur-dark; do gtk-update-icon-cache -qf "$T/$t" || true; done
+touch "$HOME/.config/quickshell/macbar/shell.qml"
+echo "Done. Icons that still look new change after the next login."

@@ -1,0 +1,17 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23 (second change): ranger/Brave/Firefox shortcuts and leftovers, Serein for Discord. Run before undo-keys.
+# Log out and in again to finish. The ranger package itself: doas pacman -S ranger
+set -e
+H="$HOME/.local/share/config-history/keys2-pre"; C="$HOME/.config"; A="$HOME/.local/share/applications"
+for f in dwl.bin config.h config.def.h Bar.qml Dock.qml mimeapps.list quran.sh; do
+	[ -s "$H/$f" ] || { echo "Backup missing: $H/$f. Nothing was changed."; exit 1; }
+done
+cp "$H/config.h" "$H/config.def.h" "$C/src/dwl/"
+cp "$H/dwl.bin" "$HOME/.local/bin/dwl.new" && chmod 755 "$HOME/.local/bin/dwl.new" && mv "$HOME/.local/bin/dwl.new" "$HOME/.local/bin/dwl"
+cp "$H/Bar.qml" "$H/Dock.qml" "$C/quickshell/macbar/"
+cp "$H/mimeapps.list" "$C/"; cp -p "$H/quran.sh" "$C/scripts/"
+cp -p "$H/moved/brave-launch" "$H/moved/update-arkenfox" "$C/scripts/"
+cp -p "$H"/moved/*.desktop "$A/"; update-desktop-database "$A"
+echo "Done. Log out and in again to finish."

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-26: the "other monitor" icon in the bar. Works at once. Run it before undo-ctxmenu and undo-monitors.
+set -e
+B="$HOME/.local/share/config-history/monswitch-pre"; Q="$HOME/.config/quickshell/macbar"
+for f in Bar.qml helper/dwl-state.c helper/Makefile dwl-state.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/dwl-state.bin" "$HOME/.local/bin/.ds.new" && mv "$HOME/.local/bin/.ds.new" "$HOME/.local/bin/dwl-state"
+cp "$B/dwl-state.bin" "$Q/helper/dwl-state"
+cp "$B/helper/dwl-state.c" "$B/helper/Makefile" "$Q/helper/"; rm -f "$Q"/helper/wlr-virtual-pointer-unstable-v1*
+cp "$B/Bar.qml" "$Q/Bar.qml"
+echo "Done."

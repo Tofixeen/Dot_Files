@@ -1,0 +1,7 @@
+#!/bin/sh
+# Undo of 2026-12-25 (night): window list, Hide Others / Show All, whole-app Quit, input devices, energy list, Focus timer.
+# Run this before undo-dynamicbar.
+set -e
+B="$HOME/.local/share/config-history/bar-pre-mac"; L="$HOME/.config/quickshell/macbar"
+[ -s "$B/Bar.qml" ] && [ -s "$B/shell.qml" ] || { echo "Backup missing in $B. Nothing was changed."; exit 1; }
+cp "$B/Bar.qml" "$L/Bar.qml"; sleep 2; cp "$B/shell.qml" "$L/shell.qml"; echo "Done. The bar reloads by itself."

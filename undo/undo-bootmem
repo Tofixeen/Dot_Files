@@ -1,0 +1,6 @@
+#!/bin/sh
+# Undo of 2026-12-25: TLP profiles service (tlp-pd) on again, and no memory log at login.
+set -e
+doas systemctl enable --now tlp-pd.service
+sed -i "/bootmem/d" "$HOME/.local/bin/session/autostart.sh"
+echo Done.

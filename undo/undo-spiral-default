@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-26: spiral as the start layout of dwl, Spiral and Dwindle on top of the bar's View menu.
+# Run before undo-printkey. Log out and in again to finish.
+set -e
+H="$HOME/.local/share/config-history/spiral-default-pre"
+for f in dwl.bin config.h config.def.h Bar.qml; do [ -s "$H/$f" ] || { echo "Backup missing: $H/$f. Nothing was changed."; exit 1; }; done
+cp "$H/config.h" "$H/config.def.h" "$HOME/.config/src/dwl/"
+cp "$H/Bar.qml" "$HOME/.config/quickshell/macbar/Bar.qml"
+cp "$H/dwl.bin" "$HOME/.local/bin/dwl.new"; chmod 755 "$HOME/.local/bin/dwl.new"; mv "$HOME/.local/bin/dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

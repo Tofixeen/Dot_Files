@@ -1,0 +1,6 @@
+#!/bin/sh
+# Undo of 2026-12-25: menus that follow the app in front (appmenus.js). The AI icons stay removed.
+set -e
+B="$HOME/.local/share/config-history/bar-pre-dynamic"; L="$HOME/.config/quickshell/macbar"
+[ -s "$B/Bar.qml" ] && [ -s "$B/BarItem.qml" ] || { echo "Backup missing in $B. Nothing was changed."; exit 1; }
+cp "$B/BarItem.qml" "$B/Bar.qml" "$L/"; echo "Done. The bar reloads by itself."

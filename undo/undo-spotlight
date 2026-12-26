@@ -1,0 +1,16 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: Spotlight, new Control Center, readable glass, Focus, rapl-cap brightness fix.
+set -e
+B="$HOME/.local/share/config-history"; C="$HOME/.config"
+cp "$B"/.config/quickshell/macbar.pre-spotlight/scripts/power-state.sh "$C/quickshell/macbar/scripts/"
+cp "$B"/.config/quickshell/macbar.pre-spotlight/*.qml "$C/quickshell/macbar/"
+rm -f "$C/quickshell/macbar/Spotlight.qml" "$C/quickshell/macbar/Pill.qml" "$C/quickshell/macbar/emoji.tsv" "$HOME/.local/bin/dmenu-emoji"
+for f in launcher clipmenu dmenu-locate.sh; do cp -p "$B/.config/scripts/$f.pre-spotlight2" "$C/scripts/$f"; done
+cp -p "$B/.config/scripts/theme.pre-readable" "$C/scripts/theme"
+cp -p "$B/.config/scripts/status/wifi_status.sh.pre-spotlight" "$C/scripts/status/wifi_status.sh"
+cp "$B/.config/mako/config.pre-focus" "$C/mako/config"; makoctl reload || true
+doas install -m755 -o root -g root "$B/rapl-cap.pre-brightfix" /usr/local/bin/rapl-cap
+touch "$C/quickshell/macbar/shell.qml"
+echo "Done. Set the wallpaper again to bring back the old notification glass."

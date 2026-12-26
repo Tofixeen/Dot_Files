@@ -1,0 +1,11 @@
+#!/bin/sh
+# Undo of 2026-12-26: right click menus inside the menus of the bar. Run this before undo-winvolume.
+set -e
+B="$HOME/.local/share/config-history/bar-pre-ctxmenu"; L="$HOME/.config/quickshell/macbar"; P="$HOME/.local/bin"
+for f in Bar.qml MacMenu.qml BarItem.qml Wifi.qml shell.qml iwd-wifi.c iwd-wifi bt-connect.sh bt-list.sh; do
+	[ -s "$B/$f" ] || { echo "Backup missing in $B. Nothing was changed."; exit 1; }
+done
+install -m755 "$B/iwd-wifi" "$P/iwd-wifi"; cp "$B/iwd-wifi.c" "$L/helper/"
+cp "$B/bt-connect.sh" "$B/bt-list.sh" "$P/bluetooth/"
+cp "$B/Bar.qml" "$L/"; sleep 2
+cp "$B/BarItem.qml" "$B/Wifi.qml" "$B/MacMenu.qml" "$B/shell.qml" "$L/"; echo "Done. The bar reloads by itself."

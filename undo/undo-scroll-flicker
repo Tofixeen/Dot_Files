@@ -1,0 +1,7 @@
+#!/bin/sh
+# Floorp scrolls with the keyboard as before 2026-12-26. Close Floorp first.
+pgrep -x floorp >/dev/null && { echo "Close Floorp first, then run this again."; exit 1; }
+P=$HOME/.floorp/migrated.dev-edition
+sed -i '/^\/\* scroll-flicker 2026-12-26/d; /"apz.keyboard.enabled"/d' "$P/user.js"
+sed -i '/"apz.keyboard.enabled"/d' "$P/prefs.js"
+echo "Done."

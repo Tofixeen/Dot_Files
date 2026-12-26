@@ -1,0 +1,18 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: adaptive glass, Apps panel, Dock window list, names in title bars, Wi-Fi and password popups,
+# Notification Center. Run before undo-clearglass. The bar changes at once; log out and in again for the rest.
+set -e
+H="$HOME/.local/share/config-history/tahoe-pre"; D="$HOME/.config/src/dwl"; L="$HOME/.config/quickshell/macbar"
+for f in "$H/dwl.bin" "$H/dwl.c" "$H/title.h" "$H/Makefile" "$H/macbar/Bar.qml" "$H/macbar/scripts/wifi-list.sh" "$H/dwl-state.bin" "$H/autostart.sh"; do
+	[ -s "$f" ] || { echo "Backup missing: $f. Nothing was changed."; exit 1; }
+done
+put() { cp "$1" "$2.new" && chmod "$3" "$2.new" && mv "$2.new" "$2"; }
+cp "$H"/*.c "$H"/*.h "$H/Makefile" "$D/"
+put "$H/dwl.bin" "$HOME/.local/bin/dwl" 755
+put "$H/dwl-state.bin" "$HOME/.local/bin/dwl-state" 755
+cp "$H/autostart.sh" "$HOME/.local/bin/autostart.sh"
+cp -r "$H"/macbar/. "$L/"
+sleep 1; touch "$L/shell.qml"
+echo "Done. Log out and in again to finish."

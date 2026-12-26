@@ -1,0 +1,8 @@
+#!/bin/sh
+# Undo of 2026-12-23: selecting while scrolling in st. Open a new terminal afterwards.
+set -e
+B="$HOME/.local/share/config-history/st-pre-scrollsel"; D="$HOME/.config/src/st"
+[ -s "$B/st.bin" ] && [ -s "$B/st.c" ] || { echo "Backup missing. Nothing was changed."; exit 1; }
+cp "$B"/*.c "$B"/*.h "$B/config.mk" "$B/Makefile" "$D/"
+cp "$B/st.bin" "$HOME/.local/bin/.st.new" && mv "$HOME/.local/bin/.st.new" "$HOME/.local/bin/st"
+echo "Done. New terminals use the old st."

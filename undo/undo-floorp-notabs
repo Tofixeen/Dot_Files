@@ -1,0 +1,9 @@
+#!/bin/sh
+# Floorp reopens the previous tabs again, as before 2026-12-26. Close Floorp first.
+pgrep -x floorp >/dev/null && { echo "Close Floorp first, then run this again."; exit 1; }
+P=$HOME/.floorp/migrated.dev-edition
+# only the later line in user.js is changed: the first one is arkenfox's own default
+for f in user.js user-overrides.js; do
+	sed -i '/^\/\/ Start with an empty window: previous tabs/,/resume_from_crash/{s/^\/\/ Start with.*/\/\/ Restore tabs and windows from previous session on startup/;s/startup.page", 0/startup.page", 3/;s/resume_from_crash", false/resume_from_crash", true/}' "$P/$f"
+done
+echo "Done."

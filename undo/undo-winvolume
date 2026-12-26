@@ -1,0 +1,6 @@
+#!/bin/sh
+# Undo of 2026-12-26: volume of each window in the Sound menu of the bar. Run this before undo-macmenus.
+set -e
+B="$HOME/.local/share/config-history/bar-pre-winvol"; L="$HOME/.config/quickshell/macbar"
+[ -s "$B/Bar.qml" ] && [ -s "$B/MacMenu.qml" ] || { echo "Backup missing in $B. Nothing was changed."; exit 1; }
+cp "$B/Bar.qml" "$L/Bar.qml"; sleep 2; cp "$B/MacMenu.qml" "$L/MacMenu.qml"; echo "Done. The bar reloads by itself."

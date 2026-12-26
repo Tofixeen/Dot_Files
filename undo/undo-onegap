@@ -1,0 +1,9 @@
+#!/bin/sh
+# Undo of 2026-12-26: a single window has the 12 px gap around it again. Run it before undo-firstfill.
+# Log out and in again to finish. (To only tune it: onegappx in dwl's config.h.)
+set -e
+B="$HOME/.local/share/config-history/onegap-pre"
+for f in dwl.c fibonacci.h config.h config.def.h dwl.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+for f in dwl.c fibonacci.h config.h config.def.h; do cat "$B/$f" > "$HOME/.config/src/dwl/$f"; done
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

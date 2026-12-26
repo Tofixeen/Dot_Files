@@ -1,0 +1,16 @@
+#!/bin/sh
+# Undo of 2026-12-26: Files, Floorp and other apps with their own toolbar get dwl's title bar strip back.
+# Run it before older undo commands. Restart Floorp, then log out and in again to finish.
+set -e
+B="$HOME/.local/share/config-history/mactitle-pre"
+for f in dwl/dwl.c dwl/title.h dwl/dwl.bin gtk3.css gtk4.css chrome/userChrome.css; do
+	[ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }
+done
+cat "$B/dwl/dwl.c" > "$HOME/.config/src/dwl/dwl.c"
+cat "$B/dwl/title.h" > "$HOME/.config/src/dwl/title.h"
+cp "$B/dwl/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cat "$B/gtk3.css" > "$HOME/.config/gtk-3.0/gtk.css"
+cat "$B/gtk4.css" > "$HOME/.config/gtk-4.0/gtk.css"
+cat "$B/chrome/userChrome.css" > "$HOME/.floorp/migrated.dev-edition/chrome/userChrome.css"
+gsettings set org.gnome.desktop.wm.preferences button-layout 'appmenu:'
+echo "Done. Restart Floorp, then log out and in again to finish."

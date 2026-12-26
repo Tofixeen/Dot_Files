@@ -1,0 +1,14 @@
+#!/bin/sh
+q="$HOME/.config/quickshell/macbar/scripts"; [ -e "$q" ] || { mkdir -p "$q"; cp -p "$HOME"/.local/bin/bt-*.sh "$HOME/.local/bin/power-state.sh" "$q/"; }   # older bars look here
+[ -e "$HOME/.config/scripts" ] || ln -s ../.local/bin "$HOME/.config/scripts"   # the old versions look for scripts there
+# Undo of 2026-12-23: F11 full screen and the shortcut clean-up. Run after undo-keys2, before undo-tahoe. Log out and in again to finish.
+set -e
+H="$HOME/.local/share/config-history/keys-pre"; D="$HOME/.config/src/dwl"
+for f in dwl.bin config.h config.def.h Bar.qml devtools.lua; do
+	[ -s "$H/$f" ] || { echo "Backup missing: $H/$f. Nothing was changed."; exit 1; }
+done
+cp "$H/config.h" "$H/config.def.h" "$D/"
+cp "$H/dwl.bin" "$HOME/.local/bin/dwl.new" && chmod 755 "$HOME/.local/bin/dwl.new" && mv "$HOME/.local/bin/dwl.new" "$HOME/.local/bin/dwl"
+cp "$H/Bar.qml" "$HOME/.config/quickshell/macbar/Bar.qml"
+cp "$H/devtools.lua" "$HOME/.config/nvim/lua/devtools.lua"
+echo "Done. Log out and in again to finish."
