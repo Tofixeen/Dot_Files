@@ -4,6 +4,10 @@
    ((hex >> 8) & 0xFF) / 255.0f, (hex & 0xFF) / 255.0f}
 /* appearance */
 static const int sloppyfocus = 0; /* focus follows mouse */
+static const char penscreen[] = "eDP"; /* graphics tablets draw only on this screen (start of its name) */
+static const int monfollow = 1; /* shortcuts, launcher and Dock go to the monitor the pointer enters */
+static const int edgeholdms = 250; /* between two monitors the pointer stops at the edge, so the Dock and the menu bar are easy to hit; */
+static const int edgepush = 100;   /* it crosses after pushing on this long and this many pixels. 0 and 0: no stop */
 static const int bypass_surface_visibility =
     0; /* 1 means idle inhibitors will disable idle tracking even if it's
           surface isn't visible  */
@@ -17,6 +21,7 @@ static const int edgein = 3; /* and inside it, px */
 static const int edgecorner =
     22;                      /* how far the corners reach along the sides */
 static const int gappx = 12; /* gap around windows */
+static const int onegappx = 0; /* the same while a desktop has only one window */
 static const int cornerradius = 14; /* window corner radius, 0 = square */
 /* springs: the time is the period (macOS uses about 0.4-0.5 s), a damping of 1
  * never overshoots, lower values bounce more */
@@ -128,7 +133,7 @@ static const Rule rules[] = {
     {"vesktop", NULL, 1 << 7, 0, -1, 0},
     {"cz.viceverse.serein", NULL, 1 << 7, 0, -1, 0},
     {"Element", NULL, 1 << 8, 0, -1, 0},
-    {"org.gnome.Nautilus", NULL, 0, 1, -1, 0},
+    {"org.gnome.Nautilus", NULL, 0, 0, -1, 0}, /* fills an empty desktop, shares it by the layout */
     {"spotify-dashboard", NULL, 0, 1, -1, 0},
     {NULL, "Spotify Dashboard", 0, 1, -1, 0},
     {"Spotify", NULL, 1 << 8, 0, -1, 0},
@@ -411,6 +416,11 @@ static const Key keys[] = {
     {SUPKEY, XKB_KEY_o, spawn, {.v = websearchcmd}},
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_m, spawn, {.v = clipmenucmd}},
     {SUPKEY, XKB_KEY_l, spawn, {.v = lockcmd}},
+    /* where the external monitor stands, seen from the laptop; remembered */
+    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_Up, spawn, SHCMD("$HOME/.local/bin/displays above")},
+    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_Down, spawn, SHCMD("$HOME/.local/bin/displays below")},
+    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_Left, spawn, SHCMD("$HOME/.local/bin/displays left")},
+    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_Right, spawn, SHCMD("$HOME/.local/bin/displays right")},
     {SUPKEY, XKB_KEY_Up, togglemission, {0}},     /* also three fingers up */
     {SUPKEY, XKB_KEY_r, spawn, {.v = recordcmd}}, /* again: stop */
     {SUPKEY, XKB_KEY_i, spawn, {.v = pickcmd}},

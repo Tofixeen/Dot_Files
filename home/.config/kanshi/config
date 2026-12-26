@@ -1,3 +1,6 @@
+# where each monitor stands: see "displays -h"
+include ~/.config/kanshi/displays/*
+
 profile laptop {
     output eDP-1 enable mode 1920x1080 position 0,0
 }

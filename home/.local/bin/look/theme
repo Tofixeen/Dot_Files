@@ -98,6 +98,31 @@ QMenu::item { padding: 5px 24px 5px 12px; border-radius: 6px; }
 QMenu::item:selected { background: #$accent; color: #$onaccent; }
 QMenu::separator { height: 1px; background: #$line; margin: 4px 8px; }
 QToolTip { background: #$surface; color: #$fg; border: 1px solid #$line; padding: 4px; }
+/* mac-apps: the look of Files and Floorp in Qt apps */
+QToolBar { background: #$bg; border: none; border-bottom: 1px solid #$surface; padding: 3px; spacing: 3px; }
+QToolBar QToolButton { background: transparent; border: none; border-radius: 8px; padding: 4px; }
+QToolBar QToolButton:hover { background: #$surface; }
+QToolBar QToolButton:pressed, QToolBar QToolButton:checked { background: #$raised; }
+QMenuBar { background: #$bg; }
+QMenuBar::item { background: transparent; border-radius: 6px; padding: 4px 8px; }
+QMenuBar::item:selected { background: #$raised; }
+QTabWidget::pane { border: 1px solid #$surface; border-radius: 8px; }
+QTabBar { qproperty-drawBase: 0; }
+QTabBar::tab { background: transparent; color: #$dim; border: none; border-radius: 8px; padding: 5px 12px; margin: 3px 2px; }
+QTabBar::tab:hover { background: #$surface; }
+QTabBar::tab:selected { background: #$raised; color: #$fg; }
+QHeaderView::section { background: #$surface; color: #$dim; border: none; border-right: 1px solid #$line; padding: 4px 8px; }
+QScrollBar { background: transparent; border: none; margin: 0; }
+QScrollBar:vertical { width: 10px; }
+QScrollBar:horizontal { height: 10px; }
+QScrollBar::handle { background: #$line; border-radius: 3px; margin: 2px; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::handle:hover { background: #$dim; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QToolBar QToolButton[popupMode="1"] { padding-right: 16px; }
+QToolBar QToolButton::menu-button { background: transparent; border: none; width: 14px; }
 EOF
 put "$T/foot.ini" <<EOF
 [colors-dark]

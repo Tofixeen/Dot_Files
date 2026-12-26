@@ -8,22 +8,23 @@
 static void
 fibonacci(Monitor *m, int spiralling)
 {
-	/* what is left to give away; each cell ends in a gap, as in tile() */
-	struct wlr_box r = {m->w.x + gappx, m->w.y + gappx,
-		m->w.width - gappx, m->w.height - gappx};
-	struct wlr_box cell;
-	int i = 0, n = 0, part, least;
+	struct wlr_box r, cell;
+	int i = 0, n = 0, part, least, gap;
 	Client *c;
 
 	wl_list_for_each(c, &clients, link)
 		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
 			n++;
+	gap = n == 1 ? onegappx : gappx;
+	/* what is left to give away; each cell ends in a gap, as in tile() */
+	r = (struct wlr_box){m->w.x + gap, m->w.y + gap,
+		m->w.width - gap, m->w.height - gap};
 
 	wl_list_for_each(c, &clients, link) {
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
 			continue;
 		cell = r;
-		least = gappx + 2 * (int)c->bw + c->th + 40;
+		least = gap + 2 * (int)c->bw + c->th + 40;
 		if (i % 2 == 0) {
 			part = i ? r.width / 2 : (int)roundf((float)r.width * m->mfact);
 			if (i < n - 1 && MIN(part, r.width - part) >= least) {
@@ -51,8 +52,8 @@ fibonacci(Monitor *m, int spiralling)
 				n = 0;
 			}
 		}
-		cell.width -= gappx;
-		cell.height -= gappx;
+		cell.width -= gap;
+		cell.height -= gap;
 		resize(c, cell, 0);
 	}
 }

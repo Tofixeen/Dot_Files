@@ -13,7 +13,7 @@ PanelWindow {
     id: bar
     property var shell
     readonly property var s: shell
-    readonly property var dwl: s.dwl_
+    readonly property var dwl: s.dwl_.on(screen?.name ?? "")   // the desktops of this screen
     visible: s.barVisible
     anchors { top: true; left: true; right: true }
     implicitHeight: 28   // MacShell / macOS menu bar height
@@ -77,8 +77,6 @@ PanelWindow {
     readonly property var player: Mpris.players.values.find(p => p.isPlaying) ?? Mpris.players.values[0] ?? null
     readonly property int windowsHere: dwl.tags[curTag]?.c ?? 0
     readonly property string kbText: (s.kb_.text() || "us").trim()
-    Binding { target: Theme; property: "sw"; value: bar.screen.width }
-    Binding { target: Theme; property: "sh"; value: bar.screen.height }
     readonly property int curTag: { for (let i = 0; i < dwl.tags.length; i++) if (dwl.tags[i].s === 1) return i; return 0 }
 
     // windows of the app in front, and all others (the Dock knows which window belongs to which app)
@@ -158,7 +156,7 @@ PanelWindow {
     }
     function openMenu(name, item) { openMenuAt(name, item.mapToItem(null, 0, 0).x) }
     function openMenuAt(name, x) {
-        hideTip(); s.spotOpen = false;
+        hideTip(); s.spotOpen = false; s.here(screen);
         if (name === "cc") { s.widgetsOpen = false; switching = true; pop.visible = false; switching = false; active = "cc"; s.ccOpen = true; return }
         if (s.ccOpen) { ccSwitch = true; s.ccOpen = false; ccSwitch = false }
         confirm = "";
@@ -368,6 +366,11 @@ PanelWindow {
                 { text: "Mission Control", check: S.missionOn, action: () => S.deskSwitch("mission", !S.missionOn) },
                 { text: "Touchpad Gestures", check: S.gesturesOn, action: () => S.deskSwitch("gestures", !S.gesturesOn) },
                 { text: "Show Dock", check: S.dockOn, action: () => S.deskSwitch("dock", !S.dockOn) } ] },
+            { text: "Displays", sub: [
+                ...[["Monitor Above", "above", "Up", "↑"], ["Monitor Below", "below", "Down", "↓"], ["Monitor on the Left", "left", "Left", "←"], ["Monitor on the Right", "right", "Right", "→"]].map(d =>
+                    ({ text: d[0], right: "⇧⌘" + d[3], disabled: Quickshell.screens.length < 2, action: () => S.run(S.sc + "displays " + d[1]) })),
+                { sep: true },
+                { text: "Arrange Displays…", action: () => S.run(S.sc + "displays arrange") } ] },
             { text: "Spotlight Search…", right: "⌘Space", action: () => S.spotlight("") },
             { text: "Software Update…", right: updates > 0 ? updates + (updates > 1 ? " updates" : " update") : "",
               action: () => term("Software Update", "doas pacman -Syu"),
@@ -967,6 +970,11 @@ PanelWindow {
             bar: bar; visible: s.missionOn; tip: "Mission Control"; onLeft: () => { bar.closeMenu(); bar.sendKeys(["logo"], "Up") }
             Tile { glyph: "\u{F05B2}"; on: bar.windowsHere > 1 }
         }
+        BarItem {   // only with a second monitor: the pointer goes there, and the shortcuts and the Dock with it
+            bar: bar; visible: Quickshell.screens.length > 1; glyph: "\u{F037A}"; glyphSize: 16
+            tip: "Switch to the other monitor"
+            onLeft: () => { bar.closeMenu(); bar.dwl.send("nextmon") }
+        }
         BarItem { bar: bar; menu: "focus"; direct: true   // click: on/off, right click: for how long
                   glyph: "\u{F0F65}"; glyphSize: 15; tint: s.focusOn ? "#a79bff" : Theme.fg
                   tip: s.focusOn ? "Focus is on: notifications are hidden\nClick to turn it off, right click for a time" : "Focus\nClick to hide notifications, right click for a time"; onLeft: () => s.setFocus(!s.focusOn) }
@@ -1007,7 +1015,7 @@ PanelWindow {
                        font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
             }
         }
-        BarItem { bar: bar; glyph: "\u{F0349}"; glyphSize: 16; tip: "Spotlight"; onLeft: () => { if (bar.active === "cc") s.ccOpen = false; else bar.pop.visible = false; s.widgetsOpen = false; if (s.spotOpen) s.spotOpen = false; else s.spotlight("") } }
+        BarItem { bar: bar; glyph: "\u{F0349}"; glyphSize: 16; tip: "Spotlight"; onLeft: () => { if (bar.active === "cc") s.ccOpen = false; else bar.pop.visible = false; s.widgetsOpen = false; if (s.spotOpen) s.spotOpen = false; else { s.here(bar.screen); s.spotlight("") } } }
         BarItem {   // the two switches of macOS, and its green dot while a program uses the camera
             bar: bar; menu: "cc"
             Item {
@@ -1020,11 +1028,11 @@ PanelWindow {
         BarItem {
             bar: bar; label: Qt.formatDateTime(clock.date, "ddd MMM d  h:mm AP")
             tip: Qt.formatDateTime(clock.date, "dddd d MMMM yyyy") + "\nClick: widgets"
-            onLeft: () => { if (bar.active !== "") { if (bar.active === "cc") s.ccOpen = false; else bar.pop.visible = false } s.widgetsOpen = !s.widgetsOpen }
+            onLeft: () => { if (bar.active !== "") { if (bar.active === "cc") s.ccOpen = false; else bar.pop.visible = false } if (!s.widgetsOpen) s.here(bar.screen); s.widgetsOpen = !s.widgetsOpen }
         }
     }
     Connections { target: s; function onMenuRequestChanged() {
-        if (s.menuRequest === "") return;
+        if (s.menuRequest === "" || bar.screen !== s.screenNow) return;
         const it = bar.findItem(s.menuRequest); if (it) bar.toggleMenu(s.menuRequest, it) } }
     SystemClock { id: clock; precision: SystemClock.Minutes }
 

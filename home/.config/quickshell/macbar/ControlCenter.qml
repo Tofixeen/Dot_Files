@@ -11,7 +11,7 @@ Scope {
     property var bar
     property var s
     property var screen
-    readonly property bool open: s.ccOpen
+    readonly property bool open: s.ccOpen && screen === s.screenNow
     readonly property var player: Mpris.players.values.find(p => p.isPlaying) ?? Mpris.players.values[0] ?? null
     property bool editing: false
     function detail(name) { if (!editing) bar.openMenuAt(name, bar.width - 300) }   // that module's menu replaces the panel

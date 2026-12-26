@@ -11,7 +11,7 @@ Scope {
     property var bar
     property var s
     property var screen
-    readonly property bool open: s.widgetsOpen
+    readonly property bool open: s.widgetsOpen && screen === s.screenNow
     property int monthOff: 0
     readonly property int noteH: 80
     property string openApp: ""

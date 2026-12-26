@@ -50,6 +50,16 @@ ShellRoot {
     // How bright is the screen behind the next panel? Asked when the pointer comes near, so the answer is there before the click.
     readonly property bool panelOpen: ccOpen || widgetsOpen || spotOpen || appsOpen || menuOpen || auth.visible || powerAsk.visible
     property bool menuOpen: false
+    // Screen for the Dock, Spotlight and everything that opens with a key: the active one of dwl. It stays while a
+    // panel is open. here() = opened by a click on the bar of that screen.
+    property string outName: ""
+    readonly property var screenNow: Quickshell.screens.find(d => d.name === outName && d.width > 0) ?? Quickshell.screens.find(d => d.name !== "" && d.width > 0) ?? Quickshell.screens[0] ?? null
+    function follow() { if (!panelOpen && dwl.active !== "") outName = dwl.active }
+    function here(d) { if (d && d.name) outName = d.name }
+    onPanelOpenChanged: follow()
+    Connections { target: dwl; function onActiveChanged() { root.follow() } }
+    Binding { target: Theme; property: "sw"; value: root.screenNow?.width ?? 1920 }
+    Binding { target: Theme; property: "sh"; value: root.screenNow?.height ?? 1080 }
     Binding { target: Theme; property: "held"; value: root.panelOpen }
     property real lookedAt: 0
     function look() { const t = Date.now(); if (panelOpen || t - lookedAt < 250) return; lookedAt = t; dwl.send("look") }
@@ -159,10 +169,10 @@ ShellRoot {
         model: Quickshell.screens
         Bar { required property var modelData; screen: modelData; shell: root }
     }
-    Dock { id: dock; shell: root }   // on the main screen
+    Dock { id: dock; shell: root }   // on the active screen
     Notifications { id: notes; s: root }
-    AuthDialog { id: auth; screen: Quickshell.screens[0] }
-    PowerDialog { id: powerAsk; screen: Quickshell.screens[0]; shell: root }
+    AuthDialog { id: auth; screen: root.screenNow }
+    PowerDialog { id: powerAsk; screen: root.screenNow; shell: root }
     Wifi { id: wifiNet; dialog: auth; s: root }
     PolkitAgent {   // programs that need the administrator password ask here
         id: polkit
@@ -178,3 +188,4 @@ ShellRoot {
         function onAuthenticationSucceeded() { auth.done() }
         function onAuthenticationRequestCancelled() { auth.done() } }
 }
+

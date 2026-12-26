@@ -259,15 +259,58 @@ spacetop(void)
 		wlr_scene_node_place_below(&layers[LyrTop]->node, &layers[LyrFS]->node);
 }
 
+static int
+edgewidth(Monitor *m, enum wlr_direction dir)
+{
+	/* The pointer does not stop at an edge with another monitor behind it */
+	return wlr_output_layout_adjacent_output(output_layout, dir, m->wlr_output,
+			m->m.x + m->m.width / 2.0, m->m.y + m->m.height / 2.0) ? 6 : 1;
+}
+
+static void
+edgehold(uint32_t time, double *dx, double *dy)
+{
+	/* Stop the pointer at the edge to another monitor until it is pushed on for
+	 * edgeholdms and edgepush pixels. Not while something is dragged. */
+	static uint32_t first, last;
+	static double pushed;
+	Monitor *m = xytomon(cursor->x, cursor->y), *to;
+	double x = cursor->x + *dx, y = cursor->y + *dy, cx, cy;
+
+	if (!m || cursor_mode != CurNormal || seat->drag || locked || missionon || active_constraint
+			|| !(to = xytomon(x, y)) || to == m)
+		return;
+	cx = MIN(MAX(x, m->m.x), m->m.x + m->m.width - 1);
+	cy = MIN(MAX(y, m->m.y), m->m.y + m->m.height - 1);
+	if (time - last > 300) { /* a new push */
+		first = time;
+		pushed = 0;
+	}
+	last = time;
+	/* sliding along the edge, as over the Dock, is not pushing */
+	if (fabs(x - cx) + fabs(y - cy) > (x != cx ? fabs(*dy) : fabs(*dx)))
+		pushed += fabs(x - cx) + fabs(y - cy);
+	if (pushed >= edgepush && time - first >= (uint32_t)edgeholdms) {
+		last = time - 1000; /* the next edge holds again */
+		return;
+	}
+	*dx = cx - cursor->x;
+	*dy = cy - cursor->y;
+}
+
 static void
 barplace(Monitor *m)
 {
+	/* A monitor above would show the bar that slides out: there it only comes and goes */
+	int stays = edgewidth(m, WLR_DIRECTION_UP) > 1;
 	LayerSurface *l;
 
 	wl_list_for_each(l, &m->layers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], link)
-		if (l->mapped && layeris(l, barlayer) && !l->fading)
-			wlr_scene_node_set_position(&l->scene->node, l->x, l->y
-					- (int)lround((1 - m->bar) * l->layer_surface->surface->current.height));
+		if (l->mapped && layeris(l, barlayer) && !l->fading) {
+			wlr_scene_node_set_position(&l->scene->node, l->x, l->y - (stays ? 0
+					: (int)lround((1 - m->bar) * l->layer_surface->surface->current.height)));
+			wlr_scene_node_set_enabled(&l->scene->node, !stays || m->bar > 0.3);
+		}
 	if (titlepeek && titlepeek->mon == m)
 		titleframe(titlepeek, titlepeek->anim.cur.width, 1.0f);
 }
@@ -346,7 +389,8 @@ spaceedge(void)
 	if (cursor_mode != CurNormal || seat->drag || missionon || active_constraint)
 		return 0;
 	if (c && c->title && c->anim.cur.width == m->m.width && !c->anim.out)
-		on = cursor->y < m->m.y + (peeking && c == titlepeek ? barheight(m) + titlepx : 1)
+		on = cursor->y < m->m.y + (peeking && c == titlepeek ? barheight(m) + titlepx
+				: edgewidth(m, WLR_DIRECTION_UP))
 			|| (peeking && c == titlepeek && panelup(m));
 	if (on && c != titlepeek)
 		titlereveal(c);
@@ -355,7 +399,7 @@ spaceedge(void)
 		if (titlepeek)
 			spacebar(titlepeek->mon);
 	}
-	if (c && !m->dockup && cursor->y >= m->m.y + m->m.height - 1) {
+	if (c && !m->dockup && cursor->y >= m->m.y + m->m.height - edgewidth(m, WLR_DIRECTION_DOWN)) {
 		m->dockup = 1;
 		wl_event_source_timer_update(m->docktimer, dockms);
 		spacetop();

@@ -18,7 +18,7 @@ Scope {
     readonly property int value: sound ? (s.volMuted ? 0 : s.volPct) : Math.max(0, light)
 
     function show(isSound) {
-        if (!ready || bar.active !== "" || s.ccOpen) return;   // a slider is already on the screen
+        if (!ready || bar.screen !== s.screenNow || bar.active !== "" || s.ccOpen) return;   // a slider is already on the screen
         sound = isSound; shown = true; open = true;
         fadeT.stop(); hideT.restart();
     }

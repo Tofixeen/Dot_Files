@@ -86,3 +86,31 @@ paned > separator { background-color: alpha(black, 0.55); min-width: 1px; }
 entry { background-color: alpha(black, 0.30); border-radius: 8px; }
 menu, .menu { background-color: @th_raised; border: 1px solid alpha(white, 0.14); }
 menuitem:hover { background-color: @th_accent; color: @th_onaccent; }
+
+/* --- mac-title: the three window buttons, in the toolbar itself --- */
+headerbar button.titlebutton, .titlebar button.titlebutton {
+    min-width: 12px; min-height: 12px; padding: 0; margin: 0;
+    border: none; border-radius: 99px; background: #6b6b70; box-shadow: none; color: transparent;
+}
+headerbar button.titlebutton image { min-width: 12px; min-height: 12px; margin: -2px; padding: 0; background: none; box-shadow: none; -gtk-icon-transform: scale(0.5); }
+headerbar button.titlebutton.close { background: #ff5f57; }
+headerbar button.titlebutton.minimize { background: #febc2e; }
+headerbar button.titlebutton.maximize { background: #28c840; }
+headerbar button.titlebutton:hover { color: rgba(0, 0, 0, 0.62); }
+headerbar button.titlebutton:backdrop:not(:hover) { background: #6b6b70; }
+
+/* --- mac-apps: the look of Files in GTK 3 apps --- */
+headerbar { background-color: @th_bg; background-image: none; box-shadow: none; }
+headerbar button.image-button:not(.titlebutton) { border-radius: 99px; }
+menubar, toolbar, .primary-toolbar { background-color: @th_bg; background-image: none; }
+toolbar, .primary-toolbar { border-bottom: 1px solid alpha(white, 0.08); }
+toolbar button { border-radius: 8px; }
+menubar > menuitem { border-radius: 6px; }
+menu, .menu { border-radius: 10px; padding: 4px; }
+menu menuitem { border-radius: 6px; }
+placessidebar row, .sidebar row { border-radius: 7px; }
+/* tabs as in Floorp: rounded, the current one raised, no line under it */
+notebook > header { background-color: @th_bg; border-color: alpha(white, 0.08); }
+notebook > header > tabs > tab { border-radius: 8px; margin: 4px 2px; min-height: 24px; box-shadow: none; }
+notebook > header > tabs > tab:hover { background-color: @th_surface; }
+notebook > header > tabs > tab:checked { background-color: @th_raised; box-shadow: none; }

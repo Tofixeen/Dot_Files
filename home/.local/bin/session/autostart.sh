@@ -1,7 +1,9 @@
 #!/bin/sh
 # Update systemd and D-Bus with active Wayland environment for screensharing & portals
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP=wlroots 2>/dev/null
-systemctl --user restart xdg-desktop-portal xdg-desktop-portal-wlr 2>/dev/null &
+# The GTK one by name and first: a start of it that failed while logging out leaves D-Bus waiting, and GTK apps hang
+(systemctl --user reset-failed xdg-desktop-portal-gtk; systemctl --user restart xdg-desktop-portal-gtk
+	systemctl --user restart xdg-desktop-portal xdg-desktop-portal-wlr) 2>/dev/null &
 # OpenTabletDriver starts when the tablet is plugged in (udev rule); this is for one that is there before the login
 systemctl --user is-active -q dev-xppentablet.device && systemctl --user start opentabletdriver.service 2>/dev/null &
 # sxhkd removed: it is X11-only and clashed with dwl keybindings (all moved to config.h)

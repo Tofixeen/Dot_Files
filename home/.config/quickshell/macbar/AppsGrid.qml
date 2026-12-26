@@ -10,7 +10,7 @@ Scope {
     property var sp                     // Spotlight.qml: app list, scores, how often each app is used
     readonly property var s: sp.s
     readonly property var dock: s.dock_
-    readonly property bool open: s.appsOpen && sp.screen === Quickshell.screens[0]
+    readonly property bool open: s.appsOpen && sp.screen === s.screenNow
     property string cat: ""
     property int hi: 0
     readonly property string q: input.text.trim().toLowerCase()

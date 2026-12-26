@@ -59,3 +59,4 @@ text/x-pascal=nvim.desktop
 text/x-tcl=nvim.desktop
 text/english=nvim.desktop
 text/x-c++=nvim.desktop
+x-scheme-handler/jetbrains=jetbrainsd.desktop

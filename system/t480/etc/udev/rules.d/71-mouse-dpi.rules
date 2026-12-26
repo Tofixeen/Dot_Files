@@ -1,0 +1,2 @@
+# the real DPI of the Logitech G102, for libinput (undo: undo-mouse-dpi)
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c092", IMPORT{program}="/usr/local/bin/mouse-dpi"

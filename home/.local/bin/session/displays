@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""displays - where the external monitor stands, seen from the laptop
+
+  displays above|below|left|right   put it there (Super+Shift+arrow does the same)
+  displays arrange                  drag the screens with the mouse (wdisplays); the result is kept
+  displays save                     keep the arrangement as it is now
+  displays                          show it
+
+Each monitor is remembered in ~/.config/kanshi/displays; kanshi puts it back when it is plugged in.
+Size, rate, scale and rotation that were set (e.g. in wdisplays) are kept too."""
+import json, os, re, subprocess, sys
+
+DIR = os.path.expanduser("~/.config/kanshi/displays")
+
+def outputs():
+    return json.loads(subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, check=True).stdout)
+
+def laptop(o):
+    return re.match(os.environ.get("LAPTOP", r"eDP|LVDS|DSI"), o["name"]) is not None
+
+def mode(o):
+    return next((m for m in o["modes"] if m.get("current")), None)
+
+def size(o):
+    m = mode(o)
+    w, h = m["width"] / o["scale"], m["height"] / o["scale"]
+    return (round(h), round(w)) if "90" in o["transform"] or "270" in o["transform"] else (round(w), round(h))
+
+def ident(o):
+    """what kanshi calls a monitor; the plug (HDMI-A-1, HDMI-A-2) can change"""
+    if laptop(o) or not (o.get("make") or o.get("model")):
+        return o["name"]
+    return " ".join((o.get(k) or "Unknown").replace('"', "") for k in ("make", "model", "serial"))
+
+def place(outs, side):
+    """positions by name: the monitors in a row on that side, centred, nothing below 0 (X11 apps need that)"""
+    base = [o for o in outs if laptop(o)][:1] or outs[:1]
+    rest = sorted((o for o in outs if o is not base[0]), key=lambda o: o["position"]["x"])
+    bw, bh = size(base[0])
+    pos = {base[0]["name"]: (0, 0)}
+    if side in ("above", "below"):
+        x = (bw - sum(size(o)[0] for o in rest)) // 2
+        for o in rest:
+            w, h = size(o)
+            pos[o["name"]] = (x, -h if side == "above" else bh)
+            x += w
+    else:
+        x = bw if side == "right" else -sum(size(o)[0] for o in rest)
+        for o in rest:
+            w, h = size(o)
+            pos[o["name"]] = (x, bh - h)    # both stand on the desk
+            x += w
+    mx, my = min(p[0] for p in pos.values()), min(p[1] for p in pos.values())
+    return {n: (x - mx, y - my) for n, (x, y) in pos.items()}
+
+def save(outs):
+    """one kanshi profile for this set of monitors"""
+    rest = sorted(ident(o) for o in outs if not laptop(o))
+    if not rest:
+        return
+    lines = ["# written by displays", "profile {"]
+    for o in outs:
+        m = mode(o)
+        if not o["enabled"] or not m:
+            lines.append(f'\toutput "{ident(o)}" disable')
+            continue
+        p = o["position"]
+        lines.append(f'\toutput "{ident(o)}" enable mode {m["width"]}x{m["height"]}@{m["refresh"]:.3f}Hz'
+                     f' position {p["x"]},{p["y"]} scale {o["scale"]:g} transform {o["transform"]}')
+    os.makedirs(DIR, exist_ok=True)
+    file = os.path.join(DIR, re.sub(r"[^A-Za-z0-9]+", "-", "+".join(rest)).strip("-"))
+    with open(file + ".new", "w") as f:
+        f.write("\n".join(lines + ["}", ""]))
+    os.replace(file + ".new", file)
+    subprocess.run(["kanshictl", "reload"], capture_output=True)    # reads the new file
+
+def look(outs):
+    return {o["name"]: (o["enabled"], o["position"], o["scale"], o["transform"], mode(o)) for o in outs}
+
+def fail(text):
+    print(text, file=sys.stderr)
+    subprocess.run(["notify-send", "-a", "Displays", "Displays", text], capture_output=True)
+    sys.exit(1)
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) == 2 else "" if len(sys.argv) == 1 else "help"
+    outs = outputs()
+    on = [o for o in outs if o["enabled"] and mode(o)]
+    if cmd in ("above", "below", "left", "right"):
+        if len(on) < 2:
+            fail("No second monitor is connected.")
+        args = ["wlr-randr"]
+        for name, (x, y) in place(on, cmd).items():
+            args += ["--output", name, "--pos", f"{x},{y}"]
+        if subprocess.run(args).returncode:
+            fail("The monitors could not be moved.")
+        save(outputs())
+    elif cmd == "arrange":
+        try:
+            subprocess.run(["wdisplays"])
+        except FileNotFoundError:
+            fail("wdisplays is not installed.")
+        now = outputs()
+        if look(now) != look(outs):
+            save(now)
+    elif cmd == "save":
+        save(outs)
+    elif cmd == "":
+        for o in on:
+            w, h = size(o)
+            print(f'{o["name"]:10} {w}x{h} at {o["position"]["x"]},{o["position"]["y"]}  {ident(o)}')
+    else:
+        print(__doc__)
+        sys.exit(cmd not in ("help", "-h", "--help"))
+
+main()

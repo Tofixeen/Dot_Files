@@ -167,3 +167,47 @@ entry:focus-within { box-shadow: 0 0 0 2px alpha(@th_accent, 0.5); }
 popover > contents { background-color: @th_raised; border: 1px solid alpha(white, 0.14); border-radius: 12px; }
 popover modelbutton { border-radius: 7px; min-height: 26px; }
 popover modelbutton:hover, popover modelbutton:selected { background-color: @th_accent; color: @th_onaccent; }
+
+/* --- mac-title: the three window buttons, in the toolbar itself --- */
+windowcontrols { border-spacing: 0; margin: 0 6px 0 6px; }
+windowcontrols > button { min-width: 0; min-height: 0; padding: 0 4px; margin: 0; background: none; box-shadow: none; }
+windowcontrols > button > image {
+    min-width: 12px; min-height: 12px; padding: 0; margin: 0; -gtk-icon-size: 8px;
+    border-radius: 99px; background: #6b6b70; box-shadow: none; color: transparent;
+}
+windowcontrols > button.close > image { background: #ff5f57; }
+windowcontrols > button.minimize > image { background: #febc2e; }
+windowcontrols > button.maximize > image { background: #28c840; }
+windowcontrols:hover > button > image { color: rgba(0, 0, 0, 0.62); }
+windowcontrols > button:active > image { filter: brightness(0.8); }
+window:backdrop windowcontrols:not(:hover) > button > image { background: #6b6b70; }
+
+/* --- Files like the Finder: the sidebar is a panel of its own, the toolbar has
+ * no strip behind it and its buttons are round --- */
+.nautilus-window .sidebar-pane {
+    margin: 8px 0 8px 8px; border: 1px solid alpha(white, 0.10); border-radius: 12px;
+    background-color: alpha(@th_surface, 0.55);
+}
+.nautilus-window .sidebar-pane headerbar { min-height: 40px; padding: 0 4px; }
+.nautilus-window .sidebar-pane headerbar windowtitle { opacity: 0; }
+.nautilus-window .content-pane .top-bar { background-color: @th_bg; border-bottom: 1px solid alpha(white, 0.08); }
+.nautilus-window .content-pane headerbar button { border-radius: 99px; }
+.nautilus-window .nautilus-pathbar { border-radius: 99px; background-color: alpha(white, 0.06); }
+.nautilus-window .nautilus-pathbar button { border-radius: 99px; }
+
+/* --- mac-apps: the look of Files in every GTK 4 app --- */
+:root {
+    --accent-bg-color: @th_accent; --accent-fg-color: @th_onaccent; --accent-color: @th_accent;
+}
+.sidebar-pane {
+    margin: 8px 0 8px 8px; border: 1px solid alpha(white, 0.10); border-radius: 12px;
+    background-color: alpha(@th_surface, 0.55);
+}
+headerbar { background-color: @th_bg; border-bottom: 1px solid alpha(white, 0.08); }
+.sidebar-pane headerbar, .top-bar headerbar, dialog headerbar { background: none; border-bottom: none; }
+headerbar button.image-button, headerbar menubutton > button { border-radius: 99px; }
+/* tabs as in Floorp: rounded, the current one raised, no line under it */
+notebook > header { background-color: @th_bg; border-color: alpha(white, 0.08); }
+notebook > header > tabs > tab { border-radius: 8px; margin: 4px 2px; min-height: 26px; box-shadow: none; }
+notebook > header > tabs > tab:hover { background-color: @th_surface; }
+notebook > header > tabs > tab:checked { background-color: @th_raised; box-shadow: none; }

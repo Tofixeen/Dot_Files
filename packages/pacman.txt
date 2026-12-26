@@ -95,6 +95,7 @@ jadx
 jdk-openjdk
 john
 joplin
+jupyter-notebook
 kanshi
 kcpuid
 keepassxc
@@ -190,7 +191,7 @@ pwndbg
 python
 python-pip
 python-pipx
-python-sphinx
+python-pytest
 qalculate-gtk
 qbittorrent
 qemu-base
@@ -225,6 +226,7 @@ snap-pac
 snapper
 spotify-launcher
 spotifyd
+spyder
 sqlmap
 steam
 strace

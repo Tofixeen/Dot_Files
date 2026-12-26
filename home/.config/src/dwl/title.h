@@ -1,6 +1,7 @@
 /* Title bar with the three macOS buttons: close, minimise, full screen.
  *
- * It is drawn by dwl itself, so every window has it, whatever toolkit it uses.
+ * It is drawn by dwl itself, so every window has it, whatever toolkit it uses;
+ * only those that have a title bar of their own do without (titleown()).
  * c->th is its height, 0 for full screen windows; the client gets the rest of
  * c->geom. Over a full screen window it shows while the pointer is at the top
  * edge (titlepeek, space.h), on top of the contents and below the menu bar. In the middle: the name of the
@@ -246,10 +247,21 @@ titledrop(Client *c)
 }
 
 static int
+titleown(Client *c)
+{
+	/* Does it draw a title bar itself? GTK apps with a toolbar at the top and
+	 * Floorp do: their surface is larger than the window, for a shadow. Asked
+	 * when the window opens. The place of the buttons in them is set by
+	 * org.gnome.desktop.wm.preferences button-layout, their look by gtk.css
+	 * and Floorp's userChrome.css */
+	return c->type == XDGShell && !c->decoration && c->surface.xdg->geometry.x > 0;
+}
+
+static int
 titleheight(Client *c)
 {
 	const char *instance = client_get_instance(c);
-	return c->isfullscreen || client_is_unmanaged(c)
+	return c->isfullscreen || c->ownbar || client_is_unmanaged(c)
 		|| (instance && !strcmp(instance, "barpop")) ? 0 : titlepx;
 }
 

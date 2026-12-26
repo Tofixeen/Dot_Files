@@ -43,8 +43,10 @@ Scope {
         }
     }
     Timer { id: show; interval: 60; property var queue: []   // the brightness behind the banner is known by then
-        onTriggered: { const q = queue.filter(n => n && n.tracked); queue = []; ns.popups = q.reverse().concat(ns.popups.filter(p => p && p.tracked)).slice(0, 4) } }
+        onTriggered: { if (!ns.popups.length) ns.chosen = ns.s.screenNow; const q = queue.filter(n => n && n.tracked); queue = []; ns.popups = q.reverse().concat(ns.popups.filter(p => p && p.tracked)).slice(0, 4) } }
 
+    property var chosen: null           // screen of the banners: the active one when the first came
+    readonly property var at: Quickshell.screens.includes(chosen) ? chosen : s.screenNow
     property var heights: ({})
     function above(n) { let y = 0; for (const p of popups) { if (p === n) break; y += (heights[p?.id] ?? 72) + 10 } return y }
     Variants {
@@ -53,7 +55,7 @@ Scope {
             id: win
             required property var modelData
             readonly property var n: modelData
-            screen: Quickshell.screens[0]
+            screen: ns.at
             anchors { top: true; right: true }
             readonly property real place: (ns.s.barVisible ? 28 : 0) + 10 + ns.above(n)
             property real posY: place

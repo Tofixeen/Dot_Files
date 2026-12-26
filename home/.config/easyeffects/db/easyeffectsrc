@@ -15,6 +15,6 @@ plugins=bass_enhancer#0,bass_loudness#0,autotune#0,equalizer#0,stereo_tools#0,pi
 visiblePlugin=pitch#0
 
 [Window]
-height=1002
+height=1026
 visiblePage=inputPage
-width=1896
+width=1920

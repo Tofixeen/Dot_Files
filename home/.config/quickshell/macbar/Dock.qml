@@ -16,7 +16,14 @@ PanelWindow {
     property var shell
     // When the display goes off (idle) its surface is gone for good: open a new one when a display is back.
     // Only a real display has a size and a name; Qt puts a nameless placeholder in between.
-    readonly property var display: Quickshell.screens.find(d => d.name !== "" && d.width > 0) ?? null
+    // With several displays there is one Dock, as on a Mac: it comes to the active one, but not while it is in use.
+    readonly property var wanted: s.screenNow && s.screenNow.name !== "" && s.screenNow.width > 0 ? s.screenNow : null
+    property var display: null
+    function follow() { if (!display || !Quickshell.screens.includes(display) || !(menu.visible || fan.open || ma.pressed || drop.containsDrag)) display = wanted }
+    onWantedChanged: follow()
+    Component.onCompleted: follow()
+    // a display right below: the pointer does not stop at this edge, so the place that calls the Dock is wider
+    readonly property bool passage: !!screen && Quickshell.screens.some(d => d !== screen && Math.abs(d.y - screen.y - screen.height) < 2 && d.x < screen.x + screen.width && d.x + d.width > screen.x)
     visible: false
     readonly property bool on: s.dockOn             // Desktop Switches
     onOnChanged: { closeAll(); visible = false; if (on) backT.restart() }
@@ -58,7 +65,7 @@ PanelWindow {
     mask: Region { item: hit }
     Item {   // takes the pointer: the pill down to the screen edge, plus the grown icons while they are grown
         id: hit
-        readonly property int up: dock.shown ? dock.pillH + dock.gap + (dock.amp > 0.05 ? dock.size * (dock.zoom - 1) : 0) : 2
+        readonly property int up: dock.shown ? dock.pillH + dock.gap + (dock.amp > 0.05 ? dock.size * (dock.zoom - 1) : 0) : dock.passage ? 8 : 2
         x: pill.x; width: pill.width; height: up; y: dock.height - up
     }
 
@@ -67,7 +74,7 @@ PanelWindow {
     property var look: Theme.panel0
     onShownChanged: if (!shown) peek.open = false
     property bool shown: true
-    onBusyChanged: { hideT.restart(); if (busy && !shown) { look = Theme.look(pill.x, screen.height - pillH - gap, pill.width, pillH); s.look() } }
+    onBusyChanged: { follow(); hideT.restart(); if (busy && !shown) { look = Theme.look(pill.x, screen.height - pillH - gap, pill.width, pillH); s.look() } }
     readonly property bool hides: hiding || s.dwl_.fullscreen   // like macOS, always away beside a full screen window
     onHidesChanged: hideT.restart()
     Timer { id: hideT; running: true; interval: dock.busy ? 120 : 450; onTriggered: dock.shown = !dock.hides || dock.busy }
@@ -287,7 +294,7 @@ PanelWindow {
 
     // tell dwl where the icons are (at rest). sync() does it at once: a window minimised right after it opened
     // must find its icon, or the genie goes to the middle. The timer repeats it once the Dock has settled.
-    Timer { id: places; interval: 450; onTriggered: dock.remember(dock.tellPlaces()) }
+    Timer { id: places; interval: 450; onTriggered: { const at = dock.tellPlaces(); if (dock.screen === Quickshell.screens[0]) dock.remember(at) } }
     function tellPlaces() {
         let total = 0; for (let i = 0; i < tiles.count; i++) if (!tiles.get(i).gone) total += dock.restW(tiles.get(i).key);
         let x = (dock.width - total) / 2; const at = {};

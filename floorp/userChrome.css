@@ -9,9 +9,38 @@
     --focus-outline-color: var(--th-accent, #0a84ff) !important;
 }
 
-/* no minimise / maximise / close, and no empty space left behind */
-.titlebar-buttonbox-container,
+/* mac-title: the three window buttons in front of back, forward and the tabs.
+ * Their side comes from the desktop's button-layout setting. */
 .titlebar-spacer { display: none !important; }
+.titlebar-buttonbox { appearance: none !important; margin-inline: 8px 6px !important; }
+.titlebar-button { padding: 0 4px !important; }
+.titlebar-button > .toolbarbutton-icon {
+    width: 12px !important; height: 12px !important; padding: 0 !important;
+    border-radius: 50% !important; background-color: #6b6b70 !important;
+    background-size: 8px !important; stroke: transparent !important; color: transparent !important;
+}
+:root:not(:-moz-window-inactive) .titlebar-close > .toolbarbutton-icon,
+.titlebar-buttonbox:hover > .titlebar-close > .toolbarbutton-icon { background-color: #ff5f57 !important; }
+:root:not(:-moz-window-inactive) .titlebar-min > .toolbarbutton-icon,
+.titlebar-buttonbox:hover > .titlebar-min > .toolbarbutton-icon { background-color: #febc2e !important; }
+:root:not(:-moz-window-inactive) :is(.titlebar-max, .titlebar-restore) > .toolbarbutton-icon,
+.titlebar-buttonbox:hover > :is(.titlebar-max, .titlebar-restore) > .toolbarbutton-icon { background-color: #28c840 !important; }
+.titlebar-buttonbox:hover > .titlebar-button > .toolbarbutton-icon { stroke: rgba(0, 0, 0, .62) !important; color: rgba(0, 0, 0, .62) !important; }
+/* Sidebar, back, forward and reload stand in the tab row, after the window buttons.
+ * Floorp does not let back and forward leave the address row, so they are only
+ * drawn higher up; 34px each, the tab row keeps that space free. */
+:root:not([customizing], [chromehidden~="toolbar"], [inDOMFullscreen]) #navigator-toolbox:not([tabs-hidden]) {
+    > #TabsToolbar > .toolbar-items { margin-inline-start: 140px !important; }
+    > #nav-bar { overflow: visible !important; }
+    :is(#sidebar-button, #back-button, #forward-button, #stop-reload-button) {
+        position: absolute !important; top: -34px !important; z-index: 2; margin: 0 !important;
+        -moz-window-dragging: no-drag;
+    }
+    #sidebar-button { inset-inline-start: 82px !important; }
+    #back-button { inset-inline-start: 116px !important; }
+    #forward-button { inset-inline-start: 150px !important; }
+    #stop-reload-button { inset-inline-start: 184px !important; }
+}
 
 #navigator-toolbox, #TabsToolbar, #titlebar, #sidebar-header, #sidebar-box {
     background: var(--th-bg, #1c1c1e) !important;
@@ -36,6 +65,11 @@
 
 /* no-animations: finish at once instead of "none", so pages waiting for the end still work */
 *, *::before, *::after {
-    animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: .001s !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}
+
+/* black-flash 2026-12-26: the loading spinner in the tab must keep running. When it stood still,
+ * the dark window behind the page showed for a moment on every change to another site (undo: undo-black-flash) */
+:not(.tab-throbber), :not(.tab-throbber)::before, :not(.tab-throbber)::after {
+    animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
 }

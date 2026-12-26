@@ -194,6 +194,7 @@ typedef struct {
 	struct wl_listener commit;
 	struct wl_listener map;
 	struct wl_listener maximize;
+	struct wl_listener minimize;
 	struct wl_listener move;
 	struct wl_listener unmap;
 	struct wl_listener destroy;
@@ -211,6 +212,7 @@ typedef struct {
 #endif
 	unsigned int bw;
 	int th; /* height of the title bar */
+	int ownbar; /* draws the three buttons in its own toolbar, see title.h */
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen, iscentered;
 	char scratchkey;
@@ -358,6 +360,12 @@ typedef struct {
 } MonitorRule;
 
 typedef struct {
+	struct wl_list link;
+	struct wlr_input_device *device; /* graphics tablet, see penplace() */
+	struct wl_listener destroy;
+} Pen;
+
+typedef struct {
 	struct wlr_pointer_constraint_v1 *constraint;
 	struct wl_listener destroy;
 } PointerConstraint;
@@ -429,6 +437,9 @@ static void createpointer(struct wlr_pointer *pointer);
 static void createpointerconstraint(struct wl_listener *listener, void *data);
 static void createpopup(struct wl_listener *listener, void *data);
 static void createtablet(struct wlr_tablet *tablet);
+static void penadd(struct wlr_input_device *device);
+static void penplace(void);
+static void pengone(struct wl_listener *listener, void *data);
 static void createtabletpad(struct wlr_tablet_pad *pad);
 static void cursorconstrain(struct wlr_pointer_constraint_v1 *constraint);
 static void cursorframe(struct wl_listener *listener, void *data);
@@ -491,11 +502,13 @@ static void loadtheme(void);
 static void locksession(struct wl_listener *listener, void *data);
 static void mapnotify(struct wl_listener *listener, void *data);
 static void maximizenotify(struct wl_listener *listener, void *data);
+static void minimizenotify(struct wl_listener *listener, void *data);
 static void monocle(Monitor *m);
 static void spiral(Monitor *m);
 static void dwindle(Monitor *m);
 static void motionabsolute(struct wl_listener *listener, void *data);
 static char **monoff(struct wlr_output *wlr_output);
+static void monenter(void);
 static void motionnotify(uint32_t time, struct wlr_input_device *device, double sx,
 		double sy, double sx_unaccel, double sy_unaccel);
 static void motionrelative(struct wl_listener *listener, void *data);
@@ -610,6 +623,7 @@ static struct wlr_layer_shell_v1 *layer_shell;
 static struct wlr_output_manager_v1 *output_mgr;
 static struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_mgr;
 static struct wlr_virtual_pointer_manager_v1 *virtual_pointer_mgr;
+static struct wl_list pens;
 static struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
 static struct wlr_output_power_manager_v1 *power_mgr;
 static struct wlr_ext_foreign_toplevel_list_v1 *foreign_toplevel_list;
@@ -1839,6 +1853,7 @@ cleanupmon(struct wl_listener *listener, void *data)
 	LayerSurface *l, *tmp;
 	Ghost *g, *gtmp;
 	Genie *ge, *getmp;
+	Pen *pen;
 	struct wlr_virtual_pointer_v1 *pointer;
 	size_t i;
 
@@ -1852,6 +1867,8 @@ cleanupmon(struct wl_listener *listener, void *data)
 	}
 
 	/* wlr_cursor doesn't forget the output of the devices mapped to it */
+	wl_list_for_each(pen, &pens, link)
+		wlr_cursor_map_input_to_output(cursor, pen->device, NULL); /* updatemons() maps them again */
 	wl_list_for_each(pointer, &virtual_pointer_mgr->virtual_pointers, link) {
 		if (pointer->pointer.base.data == m->wlr_output)
 			wlr_cursor_map_input_to_output(cursor, &pointer->pointer.base, NULL);
@@ -2085,7 +2102,9 @@ commitnotify(struct wl_listener *listener, void *data)
 		setmon(c, NULL, 0); /* Make sure to reapply rules in mapnotify() */
 
 		wlr_xdg_toplevel_set_wm_capabilities(c->surface.xdg->toplevel,
-				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
+				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN
+				| WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE
+				| WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
 		if (c->decoration)
 			requestdecorationmode(&c->set_decoration_mode, c->decoration);
 		wlr_xdg_toplevel_set_size(c->surface.xdg->toplevel, 0, 0);
@@ -2386,6 +2405,7 @@ createnotify(struct wl_listener *listener, void *data)
 	LISTEN(&toplevel->events.destroy, &c->destroy, destroynotify);
 	LISTEN(&toplevel->events.request_fullscreen, &c->fullscreen, fullscreennotify);
 	LISTEN(&toplevel->events.request_maximize, &c->maximize, maximizenotify);
+	LISTEN(&toplevel->events.request_minimize, &c->minimize, minimizenotify);
 	LISTEN(&toplevel->events.request_move, &c->move, requestmove);
 	LISTEN(&toplevel->events.set_title, &c->set_title, updatetitle);
 }
@@ -2432,6 +2452,9 @@ createpointer(struct wlr_pointer *pointer)
 	}
 
 	wlr_cursor_attach_input_device(cursor, &pointer->base);
+	/* OpenTabletDriver's Absolute Mode is a mouse that jumps to places */
+	if (pointer->base.name && !strcmp(pointer->base.name, "OpenTabletDriver Virtual Tablet"))
+		penadd(&pointer->base);
 }
 
 void
@@ -2455,11 +2478,46 @@ createpopup(struct wl_listener *listener, void *data)
 }
 
 void
+pengone(struct wl_listener *listener, void *data)
+{
+	Pen *p = wl_container_of(listener, p, destroy);
+	wl_list_remove(&p->link);
+	wl_list_remove(&p->destroy.link);
+	free(p);
+}
+
+void
+penplace(void)
+{
+	/* Graphics tablets reach all of the laptop's screen (penscreen) and no other one.
+	 * Without that screen: all there are */
+	struct wlr_output *o = NULL;
+	Monitor *m;
+	Pen *p;
+
+	wl_list_for_each(m, &mons, link)
+		if (!strncmp(m->wlr_output->name, penscreen, strlen(penscreen))
+				&& wlr_output_layout_get(output_layout, m->wlr_output))
+			o = m->wlr_output;
+	wl_list_for_each(p, &pens, link)
+		wlr_cursor_map_input_to_output(cursor, p->device, o);
+}
+
+void
+penadd(struct wlr_input_device *device)
+{
+	Pen *p = ecalloc(1, sizeof(*p));
+	p->device = device;
+	wl_list_insert(&pens, &p->link);
+	LISTEN(&device->events.destroy, &p->destroy, pengone);
+	penplace();
+}
+
+void
 createtablet(struct wlr_tablet *tablet)
 {
 	wlr_cursor_attach_input_device(cursor, &tablet->base);
-	if (selmon)
-		wlr_cursor_map_input_to_output(cursor, &tablet->base, selmon->wlr_output);
+	penadd(&tablet->base);
 }
 
 void
@@ -2731,6 +2789,7 @@ destroynotify(struct wl_listener *listener, void *data)
 		wl_list_remove(&c->map.link);
 		wl_list_remove(&c->unmap.link);
 		wl_list_remove(&c->maximize.link);
+		wl_list_remove(&c->minimize.link);
 		wl_list_remove(&c->move.link);
 		if (c->decoration) {
 			wl_list_remove(&c->set_decoration_mode.link);
@@ -3515,9 +3574,10 @@ mapnotify(struct wl_listener *listener, void *data)
 	c->popups = wlr_scene_tree_create(c->scene); /* above the title bar */
 
 	/* Initialize client geometry with room for border and title bar */
+	c->ownbar = titleown(c);
 	c->th = titleheight(c);
 	c->geom.width += 2 * c->bw;
-	c->geom.height += 2 * c->bw + (c->isfullscreen ? titlepx : c->th);
+	c->geom.height += 2 * c->bw + (c->isfullscreen && !c->ownbar ? titlepx : c->th);
 	/* X11 clients set the fullscreen state before mapping, with no request */
 	if (client_is_x11(c))
 		c->isfullscreen = client_wants_fullscreen(c);
@@ -3583,29 +3643,43 @@ maximizenotify(struct wl_listener *listener, void *data)
 	 * typically because the user clicked on the maximize button on
 	 * client-side decorations. dwl doesn't support maximization, but
 	 * to conform to xdg-shell protocol we still must send a configure.
-	 * Since xdg-shell protocol v5 we should ignore request of unsupported
-	 * capabilities, just schedule a empty configure when the client uses <5
-	 * protocol version
 	 * wlr_xdg_surface_schedule_configure() is used to send an empty reply. */
 	Client *c = wl_container_of(listener, c, maximize);
-	if (c->surface.xdg->initialized
-			&& wl_resource_get_version(c->surface.xdg->toplevel->resource)
-					< XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION)
+	/* the green button of windows with their own title bar */
+	if (c->ownbar && client_surface(c)->mapped && !c->minimized && !c->isfullscreen
+			&& c->surface.xdg->toplevel->requested.maximized)
+		setfullscreen(c, 1);
+	/* always answer, now that dwl says it can maximize */
+	if (c->surface.xdg->initialized)
 		wlr_xdg_surface_schedule_configure(c->surface.xdg);
+}
+
+void
+minimizenotify(struct wl_listener *listener, void *data)
+{
+	/* the yellow button of windows with their own title bar */
+	Client *c = wl_container_of(listener, c, minimize);
+	if (c->ownbar && client_surface(c)->mapped && !c->minimized
+			&& c->surface.xdg->toplevel->requested.minimized)
+		minimize(c);
 }
 
 void
 monocle(Monitor *m)
 {
 	Client *c;
-	int n = 0;
+	int gap, n = 0;
+
+	wl_list_for_each(c, &clients, link)
+		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
+			n++;
+	gap = n == 1 ? onegappx : gappx;
 
 	wl_list_for_each(c, &clients, link) {
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
 			continue;
-		resize(c, (struct wlr_box){.x = m->w.x + gappx, .y = m->w.y + gappx,
-			.width = m->w.width - 2 * gappx, .height = m->w.height - 2 * gappx}, 0);
-		n++;
+		resize(c, (struct wlr_box){.x = m->w.x + gap, .y = m->w.y + gap,
+			.width = m->w.width - 2 * gap, .height = m->w.height - 2 * gap}, 0);
 	}
 	if (n)
 		snprintf(m->ltsymbol, LENGTH(m->ltsymbol), "[%d]", n);
@@ -3645,6 +3719,26 @@ monoff(struct wlr_output *wlr_output)
 }
 
 void
+monenter(void)
+{
+	/* The pointer went to another monitor: that one gets the shortcuts, the
+	 * launcher and the Dock, and its top window the keyboard. Only at the
+	 * crossing, so focusmon() keeps what it chose while the pointer rests. */
+	static Monitor *at;
+	Monitor *m = xytomon(cursor->x, cursor->y);
+
+	if (!m || m == at || locked || missionon || seat->drag
+			|| active_constraint || cursor_mode != CurNormal)
+		return;
+	at = m;
+	if (m == selmon)
+		return;
+	selmon = m;
+	focusclient(focustop(m), NULL, 0);
+	printstatus();
+}
+
+void
 motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double dy,
 		double dx_unaccel, double dy_unaccel)
 {
@@ -3681,6 +3775,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 			}
 		}
 
+		edgehold(time, &dx, &dy);
 		wlr_cursor_move(cursor, device, dx, dy);
 		spaceedge(); /* bar or Dock may come above the window */
 		missionmotion();
@@ -3689,6 +3784,8 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		/* Update selmon (even while dragging a window) */
 		if (sloppyfocus)
 			selmon = xytomon(cursor->x, cursor->y);
+		else if (monfollow)
+			monenter();
 	}
 
 	/* Update drag icon's position */
@@ -3816,7 +3913,7 @@ outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
 	struct wlr_output_swapchain_manager swapchain_manager;
 	struct wlr_backend_output_state *states =
 		wlr_output_configuration_v1_build_state(config, &states_len);
-	int ok = 0;
+	int ok = 0, moved = 0;
 
 	if (!states) {
 		wlr_output_configuration_v1_send_failed(config);
@@ -3864,16 +3961,19 @@ outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
 		m->asleep = 0;
 		setmonoff(wlr_output, !config_head->state.enabled);
 
-		/* Don't move monitors if position wouldn't change. This avoids
-		 * wlroots marking the output as manually configured.
-		 * wlr_output_layout_add does not like disabled outputs */
-		if (config_head->state.enabled
+		moved |= config_head->state.enabled
 				&& (m->m.x != config_head->state.x || m->m.y != config_head->state.y
-					|| !wlr_output_layout_get(output_layout, wlr_output))) {
-			wlr_output_layout_add(output_layout, wlr_output,
-					config_head->state.x, config_head->state.y);
-		}
+					|| !wlr_output_layout_get(output_layout, wlr_output));
 	}
+
+	/* Don't move monitors if no position would change. This avoids
+	 * wlroots marking the outputs as manually configured. If one moves, all
+	 * get their place: wlroots shifts the others out of its way otherwise.
+	 * wlr_output_layout_add does not like disabled outputs */
+	wl_list_for_each(config_head, &config->heads, link)
+		if (moved && config_head->state.enabled)
+			wlr_output_layout_add(output_layout, config_head->state.output,
+					config_head->state.x, config_head->state.y);
 
 out:
 	wlr_output_swapchain_manager_finish(&swapchain_manager);
@@ -4710,6 +4810,7 @@ setup(void)
 	loadtheme();
 	themestep(HUGE_VAL);
 	wl_list_init(&fstack);
+	wl_list_init(&pens);
 
 	wl_array_init(&offmons);
 
@@ -5132,8 +5233,7 @@ slideview(Monitor *m, uint32_t old, int right)
 void
 tile(Monitor *m)
 {
-	int mw, my, ty, x = m->w.x + gappx, y = m->w.y + gappx;
-	int w = m->w.width - gappx, h = m->w.height - gappx; /* each cell ends in a gap */
+	int mw, my, ty, x, y, w, h, gap;
 	int i, n = 0;
 	float mweight = 0.0f, tweight = 0.0f;
 	Client *c;
@@ -5143,6 +5243,11 @@ tile(Monitor *m)
 			n++;
 	if (n == 0)
 		return;
+	gap = n == 1 ? onegappx : gappx;
+	x = m->w.x + gap;
+	y = m->w.y + gap;
+	w = m->w.width - gap; /* each cell ends in a gap */
+	h = m->w.height - gap;
 
 	if (n > m->nmaster)
 		mw = m->nmaster ? (int)roundf((float)w * m->mfact) : 0;
@@ -5171,14 +5276,14 @@ tile(Monitor *m)
 			int rem = MIN(n, m->nmaster) - i;
 			int ch = rem == 1 ? h - my : (int)((c->cfact / mweight) * (float)h);
 			resize(c, (struct wlr_box){.x = x, .y = y + my,
-				.width = mw - gappx, .height = ch - gappx}, 0);
-			my += c->geom.height + gappx;
+				.width = mw - gap, .height = ch - gap}, 0);
+			my += c->geom.height + gap;
 		} else {
 			int rem = n - i;
 			int ch = rem == 1 ? h - ty : (int)((c->cfact / tweight) * (float)h);
 			resize(c, (struct wlr_box){.x = x + mw, .y = y + ty,
-				.width = w - mw - gappx, .height = ch - gappx}, 0);
-			ty += c->geom.height + gappx;
+				.width = w - mw - gap, .height = ch - gap}, 0);
+			ty += c->geom.height + gap;
 		}
 		i++;
 	}
@@ -5442,6 +5547,8 @@ updatemons(struct wl_listener *listener, void *data)
 			client_activate_surface(selmon->lock_surface->surface, 1);
 		}
 	}
+
+	penplace();
 
 	/* FIXME: figure out why the cursor image is at 0,0 after turning all
 	 * the monitors on.

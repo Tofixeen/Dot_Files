@@ -12,7 +12,7 @@ Scope {
     property var bar
     property var s
     property var screen
-    readonly property bool open: s.spotOpen && screen === Quickshell.screens[0]
+    readonly property bool open: s.spotOpen && screen === s.screenNow
     readonly property string mode: s.spotMode
     readonly property string q: input.text.trim()
     readonly property bool expanded: mode !== "" || q !== ""

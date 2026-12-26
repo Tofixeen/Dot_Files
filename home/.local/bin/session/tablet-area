@@ -1,0 +1,38 @@
+#!/usr/bin/python3
+"""tablet-area: before OpenTabletDriver starts, give the pen the driver's full range (all screens together).
+dwl puts that range on the laptop screen (penscreen in config.h), so the pen reaches all of it and nothing else.
+Runs from ~/.config/systemd/user/opentabletdriver.service.d/plugged.conf; changes only the display area."""
+import json, os, subprocess, sys
+
+FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "OpenTabletDriver/settings.json")
+
+def span(outs, axis, side):
+    lo, hi = [], []
+    for o in outs:
+        m = next((m for m in o["modes"] if m.get("current")), None)
+        if not o["enabled"] or not m:
+            continue
+        turned = "90" in o["transform"] or "270" in o["transform"]
+        key = ("height" if side == "width" else "width") if turned else side
+        lo.append(o["position"][axis])
+        hi.append(o["position"][axis] + round(m[key] / o["scale"]))
+    return max(hi) - min(lo)
+
+try:
+    outs = json.loads(subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, check=True, timeout=5).stdout)
+    w, h = float(span(outs, "x", "width")), float(span(outs, "y", "height"))
+    with open(FILE, encoding="utf-8-sig") as f:
+        conf = json.load(f)
+    changed = False
+    for p in conf["Profiles"]:
+        d = p["AbsoluteModeSettings"]["Display"]
+        new = {"Width": w, "Height": h, "X": w / 2, "Y": h / 2}
+        changed |= any(d.get(k) != v for k, v in new.items())
+        d.update(new)
+    if changed:
+        with open(FILE + ".new", "w", encoding="utf-8") as f:
+            json.dump(conf, f, indent=2, ensure_ascii=False)
+        os.replace(FILE + ".new", FILE)
+    print(f"pen range {w:g}x{h:g}")
+except Exception as e:      # the driver must start in any case
+    print("tablet-area: settings left as they are:", e, file=sys.stderr)
