@@ -20,6 +20,8 @@ Scope {
     Timer { id: later; interval: 1200; property int n: 0; onTriggered: { w.refresh(); w.s.wifi_.refresh(); if (++n < 3) restart() } }
     function soon() { later.n = 0; later.restart() }
     function forget(n) { Quickshell.execDetached([bin, "forget", n.path]); soon() }
+    function autoJoin(n, on) { Quickshell.execDetached([bin, "auto", n.path, on ? "on" : "off"]); soon() }
+    function rejoin(n) { Quickshell.execDetached(["sh", "-c", '"$0" disconnect; sleep 1; exec "$0" connect "$1" </dev/null', bin, n.path]); soon() }
     function disconnect() { Quickshell.execDetached([bin, "disconnect"]); soon() }
 
     property var net: null              // being joined

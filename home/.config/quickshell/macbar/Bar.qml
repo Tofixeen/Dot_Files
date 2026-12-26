@@ -88,7 +88,7 @@ PanelWindow {
     readonly property var hiddenWins: allWins.filter(t => t.minimized && !pads.includes(t.appId))
     readonly property var otherWins: allWins.filter(t => !t.minimized && t.screens.length > 0 && !appWins.includes(t))
     function hide(list) { for (const t of list) if (!t.minimized) t.minimized = true }
-    function winRow(t) { return { text: short(t.title || appName(t.appId)), check: t.activated, right: t.minimized ? "◆" : "", action: () => t.activate() } }
+    function winRow(t) { return { text: short(t.title || appName(t.appId)), check: t.activated, right: t.minimized ? "◆" : "", action: () => t.activate(), ctx: () => winCtx(t) } }
 
     // ---------- menus ----------
     property string active: ""
@@ -139,7 +139,7 @@ PanelWindow {
     function recentItems() {
         if (!recent.length) return [{ text: "No Recent Items", disabled: true }];
         const a = [{ header: "Documents" }];
-        for (const f of recent) a.push({ text: base(f), action: () => openFile(f) });
+        for (const f of recent) a.push({ text: base(f), action: () => openFile(f), ctx: () => fileCtx(f) });
         a.push({ sep: true }, { text: "Clear Menu", action: () => { s.run("rm -f \"$HOME/.local/share/recently-used.xbel\""); recent = [] } });
         return a;
     }
@@ -175,7 +175,9 @@ PanelWindow {
         if (name === "bookmarks") marksProc.running = true;
         if (name === "profiles") profF.reload();
         if (["power", "battery", "system"].includes(name)) pwProc.running = true;
-        if (name === "battery") { hungry = null; hungryProc.running = true }
+        if (name === "battery") { hungry = null; hungryProc.running = true; healthProc.running = true }
+        if (name === "cpu") { busy = null; busyProc.running = true }
+        if (name === "ram") procsProc.running = true;
         if (name === "display") s.light_.refresh();
         if (name === "system" || name === "file") recentProc.running = true;
         if (name === "system") { procsProc.running = true; if (Date.now() - updAt > 30 * 60000 && !updProc.running) updProc.running = true }
@@ -210,6 +212,113 @@ PanelWindow {
         if (name === "go" && menusOf.folders) return folderRows().concat([{ sep: true }], rows);
         return ["file", "edit", "view", "go"].includes(name) ? withApp(name, rows) : rows;
     }
+    // ---- right click menus of the rows (`ctx` in MacMenu.qml) ----
+    function copy(t) { Quickshell.execDetached(["wl-copy", "--", String(t)]) }
+    function exec(...a) { Quickshell.execDetached(a) }
+    function copyRow(what, t) { return { text: "Copy " + what, disabled: !t, action: () => copy(t) } }
+    function winCtx(t) {
+        const k = s.dock_.keyOf(t.appId), all = (s.dock_.wins[k] ?? []).slice(), n = appName(t.appId);
+        return [
+            { text: "Bring to Front", bold: true, action: () => t.activate() },
+            { text: t.minimized ? "Show" : "Hide", action: () => t.minimized = !t.minimized },
+            { text: t.fullscreen ? "Exit Full Screen" : "Enter Full Screen", action: () => { const on = !t.fullscreen; t.activate(); t.fullscreen = on } },
+            { sep: true },
+            { text: "New Window of " + n, action: () => s.dock_.newWindow(k) },
+            copyRow("Window Title", t.title),
+            { sep: true },
+            { text: "Close Window", danger: true, action: () => t.close() },
+            ...(all.length > 1 ? [{ text: "Quit " + n + " (" + all.length + " Windows)", danger: true, action: () => { for (const w of all) if (w) w.close() } }] : []) ];
+    }
+    function linkCtx(url, title) { return [
+        { text: "Open in New Tab", bold: true, action: () => openUrl(url) },
+        { text: "Open in New Window", action: () => exec("floorp", "--new-window", url) },
+        { text: "Open in Private Window", action: () => exec("floorp", "--private-window", url) },
+        { sep: true }, copyRow("Link", url), copyRow("Title", title) ] }
+    function fileCtx(f) { return [
+        { text: "Open", bold: true, action: () => openFile(f) },
+        { text: "Show in Finder", action: () => exec("nautilus", "--select", f) },
+        { text: "Open Terminal Here", action: () => exec("sh", "-c", 'cd -- "$(dirname -- "$1")" && exec setsid -f st', "sh", f) },
+        { sep: true }, copyRow("Name", base(f)), copyRow("Path", f),
+        { sep: true }, { text: "Move to Trash", danger: true, action: () => exec("gio", "trash", "--", f) } ] }
+    function folderCtx(p) { const dir = p.startsWith("/"), a = [{ text: "Open", bold: true, action: () => exec("nautilus", "--new-window", p) }];
+        if (dir) a.push({ text: "Open in Terminal", action: () => exec("sh", "-c", 'cd -- "$1" && exec setsid -f st', "sh", p) }, { sep: true }, copyRow("Path", p));
+        return a }
+    function procCtx(p) { return [
+        { info: "Process " + p.pid + (p.mb ? "  ·  " + p.mb + " MB" : "") },
+        { text: "Quit", action: () => exec("kill", p.pid) },
+        { text: "Force Quit", danger: true, action: () => exec("kill", "-9", p.pid) },
+        { sep: true }, copyRow("Process ID", p.pid), { text: "Open Activity Monitor", action: () => s.run("st -e btop") } ] }
+    function wifiCtx(n) {
+        const N = s.wifiNet_, a = [{ info: (n.sec === "open" ? "No password" : n.sec === "8021x" ? "Company network" : "Secured") + "  ·  " + (["", "Weak", "Fair", "Good", "Strong"][Math.min(4, n.bars)] || "Weak") + " signal" }, { sep: true }];
+        if (n.on) a.push({ text: "Disconnect", bold: true, action: () => N.disconnect() }, { text: "Reconnect", action: () => N.rejoin(n) });
+        else a.push({ text: n.known || n.sec === "open" ? "Connect" : "Connect…", bold: true, action: () => N.join(n) });
+        if (n.known) a.push({ sep: true }, { text: "Join Automatically", check: n.auto, action: () => N.autoJoin(n, !n.auto) });
+        a.push({ sep: true }, copyRow("Network Name", n.ssid));
+        if (n.on) a.push(copyRow("IP Address", (s.wifi_.tip.match(/IP: ([\d.]+)/) || [])[1]),
+            { text: "Open Router Page", action: () => s.run("g=$(ip -4 route show default dev wlan0 | awk '{print $3; exit}'); [ -n \"$g\" ] && exec floorp \"http://$g/\"") });
+        if (n.known) a.push({ sep: true }, { text: "Forget This Network", danger: true, action: () => N.forget(n) });
+        return a;
+    }
+    function btRun(cmd, d, extra) { Quickshell.execDetached([mb + "bt-connect.sh", cmd, d.mac, d.name].concat(extra ? [extra] : [])); btLater.n = 0; btLater.restart() }
+    function btCtx(d) {
+        const a = [];
+        if (d.battery) a.push({ info: "Battery " + d.battery + "%" }, { sep: true });
+        if (!d.paired) return a.concat([
+            { text: "Pair and Connect", bold: true, action: () => btRun("connect", d) },
+            { text: "Pair Only", action: () => btRun("pair", d) },
+            { sep: true }, copyRow("Name", d.name), copyRow("Address", d.mac) ]);
+        a.push(d.connected ? { text: "Disconnect", bold: true, action: () => btRun("disconnect", d) } : { text: "Connect", bold: true, action: () => btRun("connect", d) },
+            { sep: true },
+            { text: "Connect Automatically", check: !!d.trusted, action: () => btRun(d.trusted ? "untrust" : "trust", d) },
+            { text: "Rename…", action: () => s.auth_.ask({ icon: "\u{F00AF}", title: "Rename “" + d.name + "”", text: "This name is shown on this computer only.", ok: "Rename", doing: "Renaming",
+                fields: [{ name: "New Name", min: 1 }], accept: v => { s.auth_.done(); btRun("rename", d, v[0]) } }) },
+            { sep: true }, copyRow("Name", d.name), copyRow("Address", d.mac),
+            { sep: true }, { text: "Unpair and Forget", danger: true, action: () => btRun("forget", d) });
+        return a;
+    }
+    // a speaker or a microphone; kind: "sink" or "source"
+    function levels(set) { return [100, 75, 50, 25].map(v => ({ text: v + "%", action: () => set(v) })) }
+    function deviceCtx(n, kind) {
+        const cur = kind === "sink" ? Pipewire.defaultAudioSink : Pipewire.defaultAudioSource, on = !!cur && cur.id === n.id;
+        return [
+            { text: kind === "sink" ? "Use for Sound Output" : "Use as Microphone", bold: true, check: on, action: () => { if (kind === "sink") Pipewire.preferredDefaultAudioSink = n; else Pipewire.preferredDefaultAudioSource = n } },
+            { sep: true },
+            { text: "Mute or Unmute", action: () => exec("pactl", "set-" + kind + "-mute", n.name, "toggle") },
+            { text: "Volume", sub: levels(v => exec("pactl", "set-" + kind + "-volume", n.name, v + "%")) },
+            { sep: true }, copyRow("Name", n.description || n.name), { text: "Sound Settings…", action: () => s.run("pavucontrol -t " + (kind === "sink" ? 3 : 4)) } ];
+    }
+    function streamCtx(g, off, win) {
+        const mine = g.nodes.map(n => n.id), live = () => streams.filter(n => mine.includes(n.id)), def = Pipewire.defaultAudioSink;
+        const sinks = Pipewire.nodes.values.filter(n => n.isSink && !n.isStream && n.audio);
+        const a = win ? [{ text: "Show Window", bold: true, action: () => win.activate() }, { sep: true }] : [];
+        a.push({ text: off ? "Unmute" : "Mute", action: () => { for (const n of live()) n.audio.muted = !off } },
+            { text: "Mute All Others", disabled: streams.length === g.nodes.length, action: () => { for (const n of streams) if (n.audio) n.audio.muted = !mine.includes(n.id) } },
+            { text: "Volume", sub: levels(v => { for (const n of live()) { n.audio.muted = false; n.audio.volume = v / 100 } }) },
+            { text: "Play Through", disabled: sinks.length < 2, sub: sinks.map(k => ({ text: k.description || k.nickname || k.name, right: def && k.id === def.id ? "Default" : "",
+                action: () => { for (const n of live()) exec("pactl", "move-sink-input", n.properties["object.serial"], k.name) } })) });
+        return a;
+    }
+    function shotCtx(cmd) { return [
+        { text: "Capture Now", bold: true, action: () => s.run("sleep .4; " + s.sc + cmd) },
+        ...[5, 10].map(n => ({ text: "Capture in " + n + " Seconds", action: () => s.run("sleep " + n + "; " + s.sc + cmd) })),
+        { sep: true }, { text: "Open Screenshots Folder", action: () => s.run("exec nautilus --new-window \"$HOME/Pictures/Screenshots\"") } ] }
+    function chargeLimit(mode) { s.run("if doas /usr/local/bin/charge-mode " + mode + " >/dev/null 2>&1; then notify-send -a Battery 'Battery' 'Charging stops at " + (mode === "full" ? 100 : 80) + "%'; else notify-send -u critical -a Battery 'Battery' 'The charge limit could not be changed'; fi") }
+    function batteryCtx(b) { const h = health[b] || {}; return [
+        { info: h.pct ? "Health " + h.pct + "%" + (h.cycles > 0 ? "  ·  " + h.cycles + " cycles" : "") : "Health not known" },
+        ...(h.stop ? [{ info: "Charging stops at " + h.stop + "%" }] : []),
+        { sep: true }, { header: "Charge Limit, both Batteries" },
+        { text: "80%  (longer life)", check: h.stop === 80, action: () => chargeLimit("desk") },
+        { text: "100%  (longest time away)", check: h.stop === 100, action: () => chargeLimit("full") } ] }
+    property var health: ({})            // battery menu: {BAT0: {pct, cycles, stop}}
+    Process { id: healthProc
+        command: ["sh", "-c", "for d in /sys/class/power_supply/BAT*; do r() { cat \"$d/$1\" 2>/dev/null || echo 0; }; echo \"${d##*/} $(r energy_full) $(r energy_full_design) $(r cycle_count) $(r charge_control_end_threshold)\"; done"]
+        stdout: StdioCollector { onStreamFinished: { const h = {}; for (const l of text.trim().split("\n")) { const f = l.split(" "); h[f[0]] = { pct: +f[2] ? Math.min(100, Math.round(f[1] / f[2] * 100)) : 0, cycles: +f[3], stop: +f[4] } } bar.health = h } } }
+    property var busy: null              // CPU menu: what works hardest now, null = still measuring
+    Process { id: busyProc
+        command: ["sh", "-c", "top -b -n 2 -d 0.8 -o %CPU -u \"$(id -u)\" -w 200 | awk '/^top/ { n++ } n == 2 && $1 ~ /^[0-9]+$/ && $9 >= 1 && $12 !~ /^(dwl|Xwayland|qs|quickshell|top|pipewire.*|wireplumber|systemd|dbus-.*)$/ { p = $1; c = $9; $1=$2=$3=$4=$5=$6=$7=$8=$9=$10=$11=\"\"; sub(/^ +/, \"\"); print p, c, $0 }' | head -6"]
+        stdout: StdioCollector { onStreamFinished: bar.busy = text.split("\n").filter(l => l).map(l => { const f = l.split(" "); return { pid: f[0], pct: Math.round(+f[1]), name: f.slice(2).join(" ") } }) } }
+    function procRows(list, right) { return list === null ? [{ info: "Measuring…" }] : !list.length ? [{ info: "Nothing to show" }]
+        : list.map(p => ({ text: p.name, right: right(p), action: () => s.run("st -e btop"), ctx: () => procCtx(p) })) }
     // ---- volume of each window that plays sound (Sound menu) ----
     readonly property var streams: Pipewire.nodes.values.filter(n => n.isStream && n.isSink && n.audio)
     PwObjectTracker { objects: bar.streams }   // names and volumes are only known for tracked nodes
@@ -226,25 +335,26 @@ PanelWindow {
             const title = generic ? (wins.length === 1 && wins[0].title ? wins[0].title : appName(wins[0]?.appId ?? app)) : media;
             const id = app + "\n" + title;
             if (all[id]) { all[id].nodes.push(n); continue }   // one tab can play through several streams
-            all[id] = { title: title, nodes: [n], key: K.keyOf(wins[0]?.appId ?? ids[0]) };
+            all[id] = { title: title, nodes: [n], win: wins.length === 1 ? wins[0] : wins.find(w => w.title.includes(media) && media) ?? null, key: K.keyOf(wins[0]?.appId ?? ids[0]) };
         }
         for (const id in all) {
             const g = all[id], vol = Math.max(...g.nodes.map(n => n.audio.volume)), off = g.nodes.every(n => n.audio.muted);
             a.push({ volume: Math.min(100, Math.round(vol * 100)), muted: off, title: g.title, icon: K.builtin[g.key] || K.entry(g.key) ? K.iconOf(g.key) : "",
                      move: v => { for (const n of g.nodes) { if (!n.audio) continue; n.audio.muted = false; n.audio.volume = Math.round(v) / 100 } },
-                     mute: () => { for (const n of g.nodes) if (n.audio) n.audio.muted = !off } });
+                     mute: () => { for (const n of g.nodes) if (n.audio) n.audio.muted = !off },
+                     ctx: () => streamCtx(g, off, g.win) });
         }
         return a.length ? a : [{ info: "No windows are playing sound" }];
     }
     function inputRows() {   // microphones, for the Sound and Microphone menus
         const def = Pipewire.defaultAudioSource, a = [{ sep: true }, { header: "Input" }];
         for (const n of Pipewire.nodes.values)
-            if (n.audio && !n.isSink && !n.isStream) a.push({ text: n.description || n.nickname || n.name, check: def && n.id === def.id, action: () => Pipewire.preferredDefaultAudioSource = n });
+            if (n.audio && !n.isSink && !n.isStream) a.push({ text: n.description || n.nickname || n.name, check: def && n.id === def.id, action: () => Pipewire.preferredDefaultAudioSource = n, ctx: () => deviceCtx(n, "source") });
         if (a.length === 2) a.push({ info: "No input devices" });
         return a;
     }
     function folderRows() {
-        const h = Quickshell.env("HOME"), f = (t, g, p) => ({ text: t, glyph: g, action: () => Quickshell.execDetached(["nautilus", "--new-window", p]) });
+        const h = Quickshell.env("HOME"), f = (t, g, p) => ({ text: t, glyph: g, action: () => Quickshell.execDetached(["nautilus", "--new-window", p]), ctx: () => folderCtx(p) });
         return [f("Home", "\u{F02DC}", h), f("Documents", "\u{F0219}", h + "/Documents"), f("Downloads", "\u{F01DA}", h + "/Downloads"), f("Pictures", "\u{F02E9}", h + "/Pictures"), f("Trash", "\u{F01B4}", "trash:///")];
     }
     function fixedItems(name) {
@@ -260,11 +370,14 @@ PanelWindow {
                 { text: "Show Dock", check: S.dockOn, action: () => S.deskSwitch("dock", !S.dockOn) } ] },
             { text: "Spotlight Search…", right: "⌘Space", action: () => S.spotlight("") },
             { text: "Software Update…", right: updates > 0 ? updates + (updates > 1 ? " updates" : " update") : "",
-              action: () => term("Software Update", "doas pacman -Syu") },
+              action: () => term("Software Update", "doas pacman -Syu"),
+              ctx: () => [{ text: "Update Now…", bold: true, action: () => term("Software Update", "doas pacman -Syu") }, { text: "Show List", action: () => term("Updates", "checkupdates") },
+                          { text: "Check Again", action: () => { updProc.running = true } }] },
             { sep: true },
             { text: "Recent Items", sub: recentItems() },
             { sep: true },
             { text: "Force Quit…", right: "⌥⇧C", sub: procs.length ? [{ header: "Click twice to force quit" }].concat(procs.map(p => ({
+                  ctx: () => procCtx(p),
                   text: p.name + "   " + p.mb + " MB", danger: confirm === "kill" + p.pid, keep: confirm !== "kill" + p.pid,
                   action: () => { if (confirm === "kill" + p.pid) S.run("kill -9 " + p.pid); else confirm = "kill" + p.pid } })))
                   : [{ text: "Nothing to quit", disabled: true }] },
@@ -366,7 +479,7 @@ PanelWindow {
                 { text: "Back", right: "⌃[", action: () => sendKeys(["ctrl"], "bracketleft") },
                 { text: "Forward", right: "⌃]", action: () => sendKeys(["ctrl"], "bracketright") },
                 { sep: true }, { header: "Recently Visited" }];
-            for (const v of visited) a.push({ text: short(v.title), action: () => openUrl(v.url) });
+            for (const v of visited) a.push({ text: short(v.title), action: () => openUrl(v.url), ctx: () => linkCtx(v.url, v.title) });
             if (!visited.length) a.push({ info: "Nothing yet" });
             a.push({ sep: true },
                 { text: "History Sidebar", right: "⌃H", action: () => sendKeys(["ctrl"], "h") },
@@ -382,7 +495,7 @@ PanelWindow {
                 { text: "Bookmark Manager", right: "⌃⇧O", action: () => sendKeys(["ctrl", "shift"], "o") },
                 { text: "Bookmarks Sidebar", right: "⌃B", action: () => sendKeys(["ctrl"], "b") },
                 { text: "Show or Hide Bookmarks Bar", right: "⌃⇧B", action: () => sendKeys(["ctrl", "shift"], "b") }];
-            const row = m => ({ text: short(m.title || m.url), action: () => openUrl(m.url) }), folders = {};
+            const row = m => ({ text: short(m.title || m.url), action: () => openUrl(m.url), ctx: () => linkCtx(m.url, m.title) }), folders = {};
             for (const m of marks) (folders[m.folder] = folders[m.folder] || []).push(row(m));
             const bar1 = folders.toolbar || []; delete folders.toolbar;
             if (bar1.length) a.push({ sep: true }, ...bar1);
@@ -415,7 +528,10 @@ PanelWindow {
             if (!p) return a.concat([{ info: "Nothing is playing" }, { sep: true },
                 { text: "Spotify", right: "⌘S", action: () => S.run("st -e ncspot") },
                 { text: "Music", right: "⌘⇧S", action: () => S.run("st -e sh -c 'systemctl --user start mpd; exec rmpc'") }]);
-            a.push({ info: "<b>" + plain(p.trackTitle || p.identity) + "</b>" + (p.trackArtist ? "<br>" + plain(p.trackArtist) : "") }, { sep: true },
+            a.push({ info: "<b>" + plain(p.trackTitle || p.identity) + "</b>" + (p.trackArtist ? "<br>" + plain(p.trackArtist) : ""), ctx: () => [
+                    { text: "Show " + (p.identity || "Player"), bold: true, disabled: !p.canRaise, action: () => p.raise() },
+                    { sep: true }, copyRow("Title", p.trackTitle), copyRow("Artist", p.trackArtist), copyRow("Link", p.metadata["xesam:url"]),
+                    { sep: true }, { text: "Quit " + (p.identity || "Player"), danger: true, disabled: !p.canQuit, action: () => p.quit() }] }, { sep: true },
                 { text: p.isPlaying ? "Pause" : "Play", glyph: p.isPlaying ? "\u{F03E4}" : "\u{F040A}", keep: true, disabled: !p.canTogglePlaying, action: () => p.togglePlaying() },
                 { text: "Next", glyph: "\u{F04AD}", keep: true, disabled: !p.canGoNext, action: () => p.next() },
                 { text: "Previous", glyph: "\u{F04AE}", keep: true, disabled: !p.canGoPrevious, action: () => p.previous() });
@@ -431,7 +547,7 @@ PanelWindow {
             const hits = allItems().filter(h => (h.d.text + " " + h.path).toLowerCase().includes(q)).slice(0, 14);
             if (!hits.length) return [{ info: "No results for “" + bar.pop.query + "”" }];
             const a = [{ header: "Menu Items" }];
-            for (const h of hits) a.push({ text: h.d.text, right: h.path, action: h.d.action });
+            for (const h of hits) a.push({ text: h.d.text, right: h.path, action: h.d.action, ctx: h.d.ctx });
             return a;
         }
         case "window": {
@@ -480,19 +596,24 @@ PanelWindow {
             for (let i = 0; i < D.tags.length; i++) {
                 const t = D.tags[i];
                 a.push({ text: "Desktop " + (i + 1) + (t.c ? "   ·  " + t.c + (t.c > 1 ? " windows" : " window") : ""),
-                         check: t.s === 1, right: "⌥" + (i + 1), action: () => D.view(i) });
+                         check: t.s === 1, right: "⌥" + (i + 1), action: () => D.view(i), ctx: () => [
+                             { text: "Go to Desktop " + (i + 1), bold: true, action: () => D.view(i) },
+                             { text: t.s === 1 ? "Stop Showing It Here" : "Show Together with This One", disabled: i === curTag, action: () => D.toggleview(i) },
+                             { sep: true }, { text: "Move Front Window There", disabled: D.appid === "" || i === curTag, action: () => D.send("clienttag " + (1 << i)) }] });
             }
             a.push({ sep: true }, { text: "Show All Desktops", right: "⌥0", action: () => D.send("view " + ((1 << D.tags.length) - 1)) });
             return a;
         }
         case "cpu": return [
             { header: "CPU   " + S.cpu_.text }, { info: Theme.pango(S.cpu_.tip), mono: true },
+            { sep: true }, { header: "Busiest Now" }, ...procRows(busy, p => p.pct + "%"),
             { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run("st -e btop") } ];
         case "temp": return [
             { header: "Temperature   " + S.temp_.text }, { info: Theme.pango(S.temp_.tip) },
             { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run("st -e btop") } ];
         case "ram": return [
             { header: "Memory   " + S.ram_.text }, { info: Theme.pango(S.ram_.tip) },
+            { sep: true }, { header: "Most Memory" }, ...procRows(procs.slice(0, 6), p => p.mb + " MB"),
             { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run("st -e btop") } ];
         case "gpu": return [
             { header: "GPU   " + S.gpu_.text }, { info: Theme.pango(S.gpu_.tip) },
@@ -525,9 +646,9 @@ PanelWindow {
             { sep: true }, { header: "Screen · Mic · Camera" },
             { info: Theme.pango(S.rec_.tip) },
             { sep: true }, { header: "Screenshot" },
-            { text: "Capture Selection", glyph: "\u{F0489}", action: () => S.run(S.sc + "shot-area") },
-            { text: "Capture Window", glyph: "\u{F05AF}", action: () => S.run("sleep .4; " + S.sc + "shot-window") },
-            { text: "Capture Entire Screen", glyph: "\u{F0379}", action: () => S.run("sleep .4; " + S.sc + "shot-full") },
+            { text: "Capture Selection", glyph: "\u{F0489}", action: () => S.run(S.sc + "shot-area"), ctx: () => shotCtx("shot-area") },
+            { text: "Capture Window", glyph: "\u{F05AF}", action: () => S.run("sleep .4; " + S.sc + "shot-window"), ctx: () => shotCtx("shot-window") },
+            { text: "Capture Entire Screen", glyph: "\u{F0379}", action: () => S.run("sleep .4; " + S.sc + "shot-full"), ctx: () => shotCtx("shot-full") },
         ];
         case "mic": return [
             { switchRow: micOn ? "Microphone in Use" : "Microphone Idle", title: true },
@@ -541,7 +662,7 @@ PanelWindow {
         ];
         case "display": return [
             { switchRow: "Display", title: true },
-            { slider: +S.light_.text || 0, glyph: "\u{F00DF}", move: v => S.setLight(v) },
+            { slider: +S.light_.text || 0, glyph: "\u{F00DF}", move: v => S.setLight(v), ctx: () => levels(v => S.setLight(v)) },
             { sep: true },
             { text: "Brighter", right: "+5%", keep: true, action: () => S.setLight(+S.light_.text + 5) },
             { text: "Dimmer", right: "−5%", keep: true, action: () => S.setLight(+S.light_.text - 5) },
@@ -553,7 +674,7 @@ PanelWindow {
         case "sound": {
             const a = [
                 { switchRow: "Sound", on: !S.volMuted, action: () => { if (S.sink) S.sink.muted = !S.sink.muted } },
-                { slider: S.volMuted ? 0 : S.volPct, glyph: volGlyph, move: v => S.setVol(Math.round(v)) },
+                { slider: S.volMuted ? 0 : S.volPct, glyph: volGlyph, move: v => S.setVol(Math.round(v)), ctx: () => levels(v => S.setVol(v)) },
                 { sep: true }, { header: "Windows" }, ...windowRows(),
                 { sep: true }, { header: "Output" },
             ];
@@ -561,7 +682,7 @@ PanelWindow {
             for (const n of Pipewire.nodes.values)
                 if (n.isSink && !n.isStream && n.audio)
                     a.push({ text: n.description || n.nickname || n.name, check: def && n.id === def.id,
-                             action: () => Pipewire.preferredDefaultAudioSink = n });
+                             action: () => Pipewire.preferredDefaultAudioSink = n, ctx: () => deviceCtx(n, "sink") });
             a.push(...inputRows());
             a.push({ sep: true }, { text: "Sound Settings…", action: () => S.run("pavucontrol") });
             return a;
@@ -620,11 +741,13 @@ PanelWindow {
                        { sep: true }, { header: "Batteries" }];
             for (const l of t.split("\n")) if (/^BAT\d/.test(l)) {
                 const m = l.match(/^(BAT\d)\s*\((\w+)\):\s*(\d+%)\s*\[(.*)\]/);
-                a.push(m ? { text: m[2] + " (" + m[1] + ")", right: m[3] + "  ·  " + m[4] } : { info: l });
+                a.push(m ? { text: m[2] + " (" + m[1] + ")", right: m[3] + "  ·  " + m[4], ctx: () => batteryCtx(m[1]) } : { info: l });
             }
             if (!charging) a.push({ sep: true }, { header: "Using Significant Energy" },
                 ...(!hungry ? [{ info: "Measuring…" }] : !hungry.length ? [{ info: "No Apps Using Significant Energy" }]
-                    : hungry.map(h => ({ text: appName(h.name), right: h.pct + "% CPU", action: () => S.run("st -e btop") }))));
+                    : hungry.map(h => ({ text: appName(h.name), right: h.pct + "% CPU", action: () => S.run("st -e btop"), ctx: () => [
+                        { text: "Quit", action: () => exec("sh", "-c", 'for p in $(pgrep -u "$(id -u)"); do e=$(readlink "/proc/$p/exe"); e=${e% (deleted)}; [ "${e##*/}" = "$1" ] && kill "$p"; done', "sh", h.name) },
+                        { sep: true }, { text: "Open Activity Monitor", action: () => S.run("st -e btop") }] }))));
             a.push({ sep: true },
                    { text: "Open Powertop Monitor", action: () => S.run("st -e doas powertop") },
                    { text: "Power Status (TLP)", action: () => term("TLP status", "doas tlp-stat -s -b -p | less -R") },
@@ -640,18 +763,17 @@ PanelWindow {
             const a = [{ switchRow: S.btBusy ? "Bluetooth  …" : "Bluetooth", on: btData.on, action: () => {
                 if (S.btBusy) return;
                 btData = { on: !btData.on, devices: [] }; S.setBt(btData.on); } }];
-            const bc = (cmd, d) => { S.run(mb + "bt-connect.sh " + cmd + " '" + d.mac + "' '" + d.name.replace(/'/g, "") + "'"); btLater.restart() };
             if (btData.on) {
                 const mine = btData.devices.filter(d => d.paired), near = btData.devices.filter(d => !d.paired);
-                const row = d => ({ text: d.name, glyph: d.connected ? "\u{F00B1}" : "\u{F00AF}", check: d.connected, right: d.connected ? "Connected" : "",
-                                    action: () => bc(d.connected ? "disconnect" : "connect", d) });
+                const row = d => ({ text: d.name, glyph: d.connected ? "\u{F00B1}" : "\u{F00AF}", check: d.connected, right: d.connected ? (d.battery ? d.battery + "%  ·  " : "") + "Connected" : "", ctx: () => btCtx(d),
+                                    action: () => btRun(d.connected ? "disconnect" : "connect", d) });
                 a.push({ sep: true }, { header: "My Devices" });
                 if (!mine.length) a.push({ info: "No paired devices" });
                 a.push(...mine.map(row));
                 if (near.length) a.push({ sep: true }, { header: "Nearby Devices" }, ...near.slice(0, 8).map(row));
                 a.push({ sep: true }, { text: btScanning ? "Scanning…" : "Scan for Devices", keep: true, disabled: btScanning,
                                         action: () => { btScanning = true; S.run(mb + "bt-connect.sh scan"); btScanT.restart() } });
-                if (mine.length) a.push({ text: "Forget Device", sub: mine.map(d => ({ text: d.name, action: () => bc("forget", d) })) });
+                if (mine.length) a.push({ text: "Forget Device", sub: mine.map(d => ({ text: d.name, action: () => btRun("forget", d) })) });
             }
             a.push({ sep: true }, { text: "Bluetooth in Terminal…", action: () => S.run("setsid -f $HOME/.local/bin/bt-tui") });
             return a;
@@ -660,7 +782,7 @@ PanelWindow {
             const N = S.wifiNet_, a = [{ switchRow: "Wi‑Fi", on: S.wifiOn, action: () => { S.setWifi(!S.wifiOn); N.soon() } }];
             if (!S.wifiOn) return a;
             const row = n => ({ text: n.ssid, glyph: ["\u{F092F}", "\u{F091F}", "\u{F0922}", "\u{F0925}", "\u{F0928}"][Math.min(4, n.bars)],
-                                right: n.sec === "open" ? "" : "\u{F033E}", check: n.on, bold: n.on, action: () => N.join(n) });
+                                right: n.sec === "open" ? "" : "\u{F033E}", check: n.on, bold: n.on, action: () => N.join(n), ctx: () => wifiCtx(n) });
             const known = N.nets.filter(n => n.known), other = N.nets.filter(n => !n.known && n.ssid);
             if (known.length) a.push({ sep: true }, { header: known.length > 1 ? "Known Networks" : "Known Network" }, ...known.map(row));
             if (other.length) a.push({ sep: true }, { header: "Other Networks" }, ...other.slice(0, 9).map(row));
@@ -695,7 +817,7 @@ PanelWindow {
         pw = Object.assign({}, pw, { saver: on, mode: pw.mode === "ac" ? "ac" : on ? "saver" : "battery" }); pwLater.restart() }
     property bool btScanning: false
     Timer { id: btScanT; interval: 6500; onTriggered: { bar.btScanning = false; btProc.running = true } }
-    Timer { id: btLater; interval: 2500; onTriggered: { btProc.running = true; s.bt_.refresh() } }
+    Timer { id: btLater; interval: 2500; property int n: 0; onTriggered: { btProc.running = true; s.bt_.refresh(); if (++n < 5) restart() } }
     Connections { target: s; function onBtBusyChanged() { if (!s.btBusy) btProc.running = true } }
 
     PanelWindow {   // click outside an open menu closes it (macOS swallows that click too)

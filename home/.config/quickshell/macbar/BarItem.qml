@@ -56,7 +56,8 @@ Item {
         onExited: b.bar.hideTip()
         onPressed: b.bar.hideTip()
         onClicked: m => {
-            if (m.button === (b.direct ? Qt.RightButton : Qt.LeftButton) && b.menu !== "") { b.bar.toggleMenu(b.menu, b); return; }
+            // a right click opens the menu too, unless the item has something of its own for it
+            if (b.menu !== "" && (m.button === (b.direct ? Qt.RightButton : Qt.LeftButton) || m.button === Qt.RightButton && !b.onRight)) { b.bar.toggleMenu(b.menu, b); return; }
             const f = m.button === Qt.RightButton ? b.onRight : m.button === Qt.MiddleButton ? b.onMiddle : b.onLeft;
             if (f) f();
         }

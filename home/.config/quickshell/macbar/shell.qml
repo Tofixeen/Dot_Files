@@ -46,6 +46,7 @@ ShellRoot {
     property alias dock_: dock
     property alias notes_: notes
     property alias wifiNet_: wifiNet
+    property alias auth_: auth
     // How bright is the screen behind the next panel? Asked when the pointer comes near, so the answer is there before the click.
     readonly property bool panelOpen: ccOpen || widgetsOpen || spotOpen || appsOpen || menuOpen || auth.visible || powerAsk.visible
     property bool menuOpen: false

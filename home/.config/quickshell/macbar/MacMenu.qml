@@ -9,6 +9,7 @@ import Quickshell.Wayland
 //   {slider:value0..100, glyph, move:fn(v)}                       slider row
 //   {volume:value0..100, title, icon, muted, move:fn(v), mute:fn}  one window's volume: icon, title, slider, mute button
 //   {text, sub:[items]}                                           opens a submenu to the right (▸)
+// Any row can have ctx: () => [items]: its own menu, opened at the pointer by a right click (keyboard: Menu key or Shift+F10).
 PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the bar keeps hover tracking
     id: m
     property var bar
@@ -56,16 +57,34 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
         subIdx = i;
         if (focusIt && subL.item) { subKeys = true; subL.item.pickFirst = true; subL.item.hi = -1; subL.item.step(1) }
     }
+    // ---- the right click menu of a row ----
+    // It keeps the rows it was opened with: a Wi-Fi scan may reorder the list below it meanwhile,
+    // and "Forget" must still mean the network that was clicked.
+    property bool ctxOn: false
+    property var ctxItems: []
+    property string ctxName: ""         // the row it belongs to stays highlighted, wherever it moves
+    property point ctxAt: Qt.point(0, 0)
+    property bool isCtx: false          // this menu is such a menu
+    function nameOf(d) { return d ? String(d.text ?? d.title ?? d.switchRow ?? "") : "" }
+    function owns(i) { return ctxOn && nameOf(items[i]) === ctxName && (i === subIdx || nameOf(items[subIdx]) !== ctxName) }
+    function openCtx(i, x, y, withKeys) {
+        const d = items[i]; closeSub();
+        if (!d || fresh() || blinkT.running) return;
+        if (!d.ctx) { if (d.sub && !d.disabled) openSub(i, false); return }
+        const list = d.ctx(); if (!list || !list.length) return;
+        hoverT.stop(); hi = -1; ctxItems = list; ctxName = nameOf(d); ctxAt = Qt.point(ax + x, ay + y); ctxOn = true; subIdx = i;
+        if (withKeys && subL.item) { subKeys = true; subL.item.step(1) }
+    }
     property bool subKeys: false        // the keyboard is inside the submenu: this menu passes its keys on
     property bool pickFirst: false      // opened with the keyboard: start on the first row
-    onSubIdxChanged: if (subIdx < 0) subKeys = false
+    onSubIdxChanged: if (subIdx < 0) { subKeys = false; ctxOn = false; ctxItems = []; ctxName = "" }
     function closeSub() { subIdx = -1 }
     function rowAt(i) { for (const c of col.children) if (c.idx === i) return c; return null }
     function focusKeys() { keys.forceActiveFocus() }
     // open on a short rest; close late, so the pointer can cross other rows on its way into the submenu
-    onHiChanged: { if (hi >= 0 && hi !== subIdx && (subIdx >= 0 || items[hi]?.sub)) hoverT.restart(); else hoverT.stop(); reveal() }
+    onHiChanged: { if (ctxOn) hoverT.stop(); else if (hi >= 0 && hi !== subIdx && (subIdx >= 0 || items[hi]?.sub)) hoverT.restart(); else hoverT.stop(); reveal() }
     Timer { id: hoverT; interval: m.subIdx >= 0 ? 240 : 140
-        onTriggered: { if (m.hi < 0 || m.hi === m.subIdx) return; m.closeSub(); if (m.items[m.hi]?.sub && !m.items[m.hi].disabled) m.openSub(m.hi, false) } }
+        onTriggered: { if (m.ctxOn || m.hi < 0 || m.hi === m.subIdx) return; m.closeSub(); if (m.items[m.hi]?.sub && !m.items[m.hi].disabled) m.openSub(m.hi, false) } }
     function reveal() {   // keep the highlighted row in view when the menu scrolls
         const r = hi >= 0 ? rowAt(hi) : null; if (!r || !flick.interactive) return;
         if (r.y < flick.contentY) flick.contentY = r.y;
@@ -73,15 +92,17 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
     }
     Loader {
         id: subL
-        active: m.visible && m.subIdx >= 0 && !!m.items[m.subIdx]?.sub
+        active: m.visible && m.subIdx >= 0 && (m.ctxOn || !!m.items[m.subIdx]?.sub)
         source: "MacMenu.qml"
         onLoaded: {
-            item.bar = m.bar; item.parentMenu = m; item.anchorWin = m;
+            item.bar = m.bar; item.parentMenu = m; item.isCtx = m.ctxOn; item.anchorWin = m;
             item.screen = m.screen; item.menuWidth = 200;
-            item.ax = Qt.binding(() => { if (!item) return 0; const x = m.ax + m.implicitWidth - 8;   // right side, or left when there is no room
+            item.ax = Qt.binding(() => { if (!item) return 0; const r = m.ctxAt.x + 2, l = m.ctxAt.x - item.implicitWidth - 2;
+                if (item.isCtx) return r + item.implicitWidth <= m.screen.width ? r : Math.max(0, l);
+                const x = m.ax + m.implicitWidth - 8;   // right side, or left when there is no room
                 return x + item.implicitWidth <= m.screen.width ? x : Math.max(0, m.ax - item.implicitWidth + 8) });
-            item.ay = Qt.binding(() => !item ? 0 : Math.max(m.bar.height, Math.min(m.ay + m.subY, m.screen.height - item.implicitHeight - 4)));
-            item.items = Qt.binding(() => m.subIdx >= 0 && m.items[m.subIdx] ? (m.items[m.subIdx].sub || []) : []);
+            item.ay = Qt.binding(() => !item ? 0 : Math.max(m.bar.height, Math.min(item.isCtx ? m.ctxAt.y - 4 : m.ay + m.subY, m.screen.height - item.implicitHeight - 4)));
+            item.items = Qt.binding(() => m.ctxOn ? m.ctxItems : m.subIdx >= 0 && m.items[m.subIdx] ? (m.items[m.subIdx].sub || []) : []);
             item.visible = true;
         }
     }
@@ -132,14 +153,15 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
         Keys.onPressed: e => m.handleKey(e)
     }
     function handleKey(e) {
-            if (subKeys && subL.item) { subL.item.handleKey(e); return }
+            if ((subKeys || ctxOn) && subL.item) { subL.item.handleKey(e); return }
             if (e.key === Qt.Key_Down) m.step(1);
             else if (e.key === Qt.Key_Up) m.step(-1);
             else if (e.key === Qt.Key_Home) { m.hi = -1; m.step(1) }
             else if (e.key === Qt.Key_End) { m.hi = -1; m.step(-1) }
+            else if (e.key === Qt.Key_Menu || e.key === Qt.Key_F10 && (e.modifiers & Qt.ShiftModifier)) { const r = m.hi >= 0 ? m.rowAt(m.hi) : null; if (r) { const p = r.mapToItem(null, 40, r.height); m.openedAt = 0; m.openCtx(m.hi, p.x, p.y, true) } }
             else if (e.key === Qt.Key_Left) { if (m.parentMenu) m.visible = false; else m.bar.stepMenu(-1) }
             else if (e.key === Qt.Key_Right) { if (m.hi >= 0 && m.items[m.hi].sub) m.openSub(m.hi, true); else m.rootMenu.bar.stepMenu(1) }
-            else if (e.key === Qt.Key_Escape) m.closeAll();
+            else if (e.key === Qt.Key_Escape) { if (m.isCtx) m.visible = false; else m.closeAll() }
             else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) && m.hi >= 0) {
                 const d = m.items[m.hi]; if (d.sub) m.openSub(m.hi, true); else if (d.switchRow !== undefined) d.action(); else m.fire(d, m.hi);
             } else if (e.text && /^[\w]$/.test(e.text)) m.seek(e.text.toLowerCase());
@@ -199,6 +221,9 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
                         sourceComponent: d.sep ? sepC : d.header !== undefined ? headC : d.info !== undefined ? infoC
                             : d.switchRow !== undefined ? swC : d.slider !== undefined ? slC : d.volume !== undefined ? volC : rowC
                         onImplicitWidthChanged: m.fit()
+                        MouseArea { z: 1; anchors.fill: parent; acceptedButtons: Qt.RightButton   // left clicks and hovering go to the row below
+                            onClicked: e => { const p = mapToItem(null, e.x, e.y); m.openCtx(index, p.x, p.y, false) } }
+                        MouseArea { z: 2; anchors.fill: parent; enabled: m.ctxOn; onClicked: m.closeSub() }   // a click beside the right click menu only closes that
                     }
                 }
             }
@@ -206,6 +231,7 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
     }
 
     function fire(d, i) {
+        if (ctxOn) { closeSub(); return }
         if (d.disabled || !d.action || blinkT.running || fresh()) return;
         if (d.keep) { d.action(); return }
         pending = d; if (i !== undefined) hi = i; blinks = 0; blinkT.start();
@@ -224,7 +250,7 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
         implicitHeight: 24; radius: 8   // concentric with the panel: 14 - pad
         readonly property int tx: m.lead + (d.glyph ? 22 : 0)
         implicitWidth: tx + lb.implicitWidth + (rt.text ? 24 + rt.implicitWidth : 0) + 10
-        readonly property bool lit: (!!d.action || !!d.sub) && (m.hi === idx || m.subIdx === idx) && !d.disabled && !(m.blink && m.pending && m.hi === idx)
+        readonly property bool lit: (m.ctxOn ? m.owns(idx) : (!!d.action || !!d.sub) && (m.hi === idx || m.subIdx === idx)) && !d.disabled && !(m.blink && m.pending && m.hi === idx)
         color: lit ? (d.danger ? Theme.red : Theme.deep) : "transparent"
         gradient: lit ? hiGrad : null
         Gradient { id: hiGrad
@@ -264,6 +290,7 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
     } }
     Component { id: volC; Item {
         implicitHeight: 46
+        Rectangle { anchors.fill: parent; radius: 8; color: m.look.hover; visible: m.owns(idx) }
         Image { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 26; height: 26; sourceSize: Qt.size(52, 52); source: d.icon ?? "" }
         Text { x: 10; width: 26; anchors.verticalCenter: parent.verticalCenter; visible: !d.icon; horizontalAlignment: Text.AlignHCenter; text: "\u{F0387}"; color: m.look.dim; font.family: Theme.sym; font.pixelSize: 20 }
         Text { x: 46; y: 4; width: pc.x - x - 8; text: d.title ?? ""; textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 1

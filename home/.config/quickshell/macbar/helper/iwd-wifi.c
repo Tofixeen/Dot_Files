@@ -1,9 +1,10 @@
 /* iwd-wifi: Wi-Fi for the Quickshell bar, straight to iwd over D-Bus.
- *   iwd-wifi list | scan        one JSON line: {"powered","state","nets":[{path,ssid,sec,bars,on,known}]}
+ *   iwd-wifi list | scan        one JSON line: {"powered","state","nets":[{path,ssid,sec,bars,on,known,auto}]}
  *   iwd-wifi connect PATH       prints "ask" when iwd wants the password, which is then read as one line
  *   iwd-wifi hidden NAME        from stdin (never on the command line, where ps would show it);
  *                               ends with "ok" or "error NAME"
- *   iwd-wifi forget PATH | disconnect */
+ *   iwd-wifi forget PATH | disconnect
+ *   iwd-wifi auto PATH on|off   join this known network by itself, or not */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,8 @@ enum { MAX = 256 };
 
 static sd_bus *bus;
 static struct net { char path[256], ssid[128], sec[16], known[256]; int on, dbm; } net[MAX];
-static int nnet, order[MAX], norder;
+static struct known { char path[256]; int autoc; } knw[MAX];
+static int nnet, nknw, order[MAX], norder;
 static char station[128], state[32];
 static int powered;
 static sd_bus_message *asked;   /* the password request that waits for an answer */
@@ -50,6 +52,9 @@ static int objects(void) {
 			struct net *n = NULL;
 			if (!strcmp(iface, IWD ".Network") && nnet < MAX)
 				snprintf((n = &net[nnet++])->path, sizeof n->path, "%s", path);
+			struct known *k = NULL;
+			if (!strcmp(iface, IWD ".KnownNetwork") && nknw < MAX)
+				snprintf((k = &knw[nknw++])->path, sizeof k->path, "%s", path);
 			int dev = !strcmp(iface, IWD ".Device"), sta = !strcmp(iface, IWD ".Station");
 			if (dev && !station[0]) snprintf(station, sizeof station, "%s", path);
 			sd_bus_message_enter_container(m, 'a', "{sv}");
@@ -62,10 +67,11 @@ static int objects(void) {
 					if (n && !strcmp(prop, "Type")) snprintf(n->sec, sizeof n->sec, "%s", s);
 					if (n && !strcmp(prop, "KnownNetwork")) snprintf(n->known, sizeof n->known, "%s", s);
 					if (sta && !strcmp(prop, "State")) snprintf(state, sizeof state, "%s", s);
-				} else if ((n || dev) && !strcmp(type, "b")) {
+				} else if ((n || dev || k) && !strcmp(type, "b")) {
 					sd_bus_message_read(m, "v", type, &b);
 					if (n && !strcmp(prop, "Connected")) n->on = b;
 					if (dev && !strcmp(prop, "Powered")) powered = b;
+					if (k && !strcmp(prop, "AutoConnect")) k->autoc = b;
 				} else
 					sd_bus_message_skip(m, "v");
 				sd_bus_message_exit_container(m);
@@ -83,6 +89,11 @@ static int objects(void) {
 static struct net *find(const char *path) {
 	for (int i = 0; i < nnet; i++) if (!strcmp(net[i].path, path)) return &net[i];
 	return NULL;
+}
+
+static int joins(const struct net *n) {
+	for (int i = 0; i < nknw; i++) if (!strcmp(knw[i].path, n->known)) return knw[i].autoc;
+	return 0;
 }
 
 static int list(void) {
@@ -106,8 +117,8 @@ static int list(void) {
 		printf("%s{\"path\":", i ? "," : ""); jstr(n->path);
 		printf(",\"ssid\":"); jstr(n->ssid);
 		printf(",\"sec\":"); jstr(n->sec);
-		printf(",\"bars\":%d,\"on\":%s,\"known\":%s}", n->dbm >= -60 ? 4 : n->dbm >= -67 ? 3 : n->dbm >= -75 ? 2 : 1,
-			n->on ? "true" : "false", n->known[0] ? "true" : "false");
+		printf(",\"bars\":%d,\"on\":%s,\"known\":%s,\"auto\":%s}", n->dbm >= -60 ? 4 : n->dbm >= -67 ? 3 : n->dbm >= -75 ? 2 : 1,
+			n->on ? "true" : "false", n->known[0] ? "true" : "false", joins(n) ? "true" : "false");
 	}
 	puts("]}");
 	return 0;
@@ -198,7 +209,7 @@ int main(int argc, char **argv) {
 			nanosleep(&t, NULL);
 			if (sd_bus_get_property_trivial(bus, IWD, station, IWD ".Station", "Scanning", NULL, 'b', &busy) < 0) break;
 		}
-		nnet = 0;
+		nnet = nknw = 0;
 		return list();
 	}
 	if (!strcmp(cmd, "disconnect"))
@@ -207,6 +218,10 @@ int main(int argc, char **argv) {
 		struct net *n = find(arg);
 		return !n || !n->known[0] || sd_bus_call_method(bus, IWD, n->known, IWD ".KnownNetwork", "Forget", NULL, NULL, "") < 0;
 	}
-	fprintf(stderr, "usage: iwd-wifi list|scan|connect PATH|hidden NAME|forget PATH|disconnect\n");
+	if (!strcmp(cmd, "auto") && arg && argc > 3) {
+		struct net *n = find(arg);
+		return !n || !n->known[0] || sd_bus_set_property(bus, IWD, n->known, IWD ".KnownNetwork", "AutoConnect", NULL, "b", !strcmp(argv[3], "on")) < 0;
+	}
+	fprintf(stderr, "usage: iwd-wifi list|scan|connect PATH|hidden NAME|forget PATH|disconnect|auto PATH on|off\n");
 	return 2;
 }
