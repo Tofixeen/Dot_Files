@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-27: music, new notifications, Sleep and Esc (screen off) on the lock screen.
+# The login screen uses the same face: run undo-login first.
+set -e
+B=$HOME/.local/share/config-history/login-pre; Q=$HOME/.config/quickshell
+[ -s "$B/maclock/shell.qml" ] && [ -s "$B/Notifications.qml" ] || { echo "Backup missing in $B. Nothing was changed."; exit 1; }
+rm -f "$Q/maclock/Media.qml" "$Q/maclock/PowerKey.qml"
+cp "$B/maclock/"*.qml "$Q/maclock/"
+cp "$B/Notifications.qml" "$Q/macbar/"
+echo "Done."

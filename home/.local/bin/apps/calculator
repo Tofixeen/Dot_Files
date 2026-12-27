@@ -1,0 +1,8 @@
+#!/bin/sh
+# Calculator (gnome-calculator) with the keypad of macOS. The key layout lies in
+# ~/.local/share/mac-calculator, the colours in ~/.config/gtk-4.0/gtk.css ("mac-calculator").
+# The layout was made for version 51; another version starts with its own.
+case $(pacman -Q gnome-calculator 2>/dev/null) in
+*" 51."*) export G_RESOURCE_OVERLAYS="/org/gnome/calculator=$HOME/.local/share/mac-calculator" ;;
+esac
+exec /usr/bin/gnome-calculator "$@"

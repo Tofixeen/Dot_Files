@@ -12,7 +12,7 @@ xsettingsd &
 # Dynamic display management (Kanshi)
 kanshi &
 
-# Wallpaper: a new folder at each login, a new picture every minute (swaybg)
+# Wallpaper: the last picture; on the charger a new one every 5 minutes (swaybg)
 /home/tofix/.local/bin/wallpaper-cycle &
 
 # Start status bar

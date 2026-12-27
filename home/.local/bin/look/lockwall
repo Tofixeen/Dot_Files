@@ -1,16 +1,20 @@
 #!/bin/sh
-# Keep a screen-sized copy of the wallpaper for the lock screen: big photos take over a second to open.
-src=$(cat ~/.cache/current_wallpaper) || exit 1
-out=~/.cache/lockwall.jpg; tag=~/.cache/lockwall.src
-now="$src $(stat -Lc %Y "$src")" || exit 1
-[ -s "$out" ] && [ "$(cat "$tag" 2>/dev/null)" = "$now" ] && exit 0
-# Every picture is scaled once and kept; set-wallpaper shows this copy too
-keep=~/.cache/walls/$(printf %s "$now" | md5sum | cut -c1-32).jpg; mkdir -p ~/.cache/walls
-if [ -s "$keep" ]; then
-	cp "$keep" "$out.new" && mv "$out.new" "$out" && printf %s "$now" >"$tag"; exit
+# lockwall            screen-sized copy of the current wallpaper for the lock and login screen
+# lockwall PICTURE    only prepare the copy of this one, so that it can be shown at once later
+# Big photos take over a second to open. Each picture is scaled once and kept in ~/.cache/walls.
+pic=${1:-$(cat ~/.cache/current_wallpaper)}
+id="$pic $(stat -Lc %Y "$pic")" || exit 1
+copy=~/.cache/walls/$(printf %s "$id" | md5sum | cut -c1-32).jpg      # set-wallpaper uses the same name
+
+if [ ! -s "$copy" ]; then
+	mkdir -p ~/.cache/walls
+	tmp=$(mktemp ~/.cache/walls/new.XXXXXX) || exit 1
+	nice -n 10 magick "${pic}[0]" -auto-orient -resize '1920x1080^' -gravity center -extent 1920x1080 \
+		-interlace none -quality 93 "jpg:$tmp" && mv "$tmp" "$copy" || { rm -f "$tmp"; exit 1; }
 fi
-tmp=$(mktemp ~/.cache/lockwall.XXXXXX) || exit 1
-if nice -n 10 magick "${src}[0]" -auto-orient -resize '1920x1080^' -gravity center -extent 1920x1080 -interlace none -quality 93 "jpg:$tmp"; then
-	cp "$tmp" "$keep.new" && mv "$keep.new" "$keep"
-	mv "$tmp" "$out" && printf %s "$now" >"$tag"
-else rm -f "$tmp"; exit 1; fi
+[ -z "$1" ] || exit 0
+
+put() { cmp -s "$copy" "$1" || { cp "$copy" "$1.new" && mv "$1.new" "$1"; }; }
+put ~/.cache/lockwall.jpg && printf %s "$id" >~/.cache/lockwall.src
+login=/var/lib/macgreet                                               # made by login-screen
+[ ! -w $login ] || { put $login/wall.jpg && chmod 644 $login/wall.jpg; }

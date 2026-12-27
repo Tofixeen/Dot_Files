@@ -6,8 +6,8 @@
 static const int sloppyfocus = 0; /* focus follows mouse */
 static const char penscreen[] = "eDP"; /* graphics tablets draw only on this screen (start of its name) */
 static const int monfollow = 1; /* shortcuts, launcher and Dock go to the monitor the pointer enters */
-static const int edgeholdms = 250; /* between two monitors the pointer stops at the edge, so the Dock and the menu bar are easy to hit; */
-static const int edgepush = 100;   /* it crosses after pushing on this long and this many pixels. 0 and 0: no stop */
+static const int edgeholdms = 0; /* between two monitors the pointer can stop at the edge, so the Dock and the menu bar are easier to hit; */
+static const int edgepush = 0;   /* it crosses after pushing on this long and this many pixels. 0 and 0: no stop (250 and 100 was too slow) */
 static const int bypass_surface_visibility =
     0; /* 1 means idle inhibitors will disable idle tracking even if it's
           surface isn't visible  */
@@ -148,6 +148,11 @@ static const Rule rules[] = {
     {NULL, "keepassxc", 0, 1, -1, 'x'},
     {"barpop", NULL, 0, 1, -1, 0}, /* calendar under the clock */
     {"org.gnome.NautilusPreviewer", NULL, 0, 1, -1, 0}, /* Quick Look */
+    /* calculators; the Calculator (org.gnome.Calculator) has a fixed size and floats by itself */
+    {"org.gnome.Calculator", NULL, 0, 1, -1, 0},
+    {"fx-991", NULL, 0, 1, -1, 0},     /* CASIO emulator (wine) */
+    {"termcalc", NULL, 0, 1, -1, 0},   /* Super+= */
+    {"qalculate", NULL, 0, 1, -1, 0},
     {"satty", NULL, 0, 1, -1, 0},                       /* screenshot editor */
     {"Gimp_EXAMPLE", NULL, 0, 1, -1, 0},
 };
@@ -293,7 +298,7 @@ static const char *togglewaybarcmd[] = {"/home/tofix/.local/bin/bar-toggle",
                                         NULL};
 static const char *bluetuicmd[] = {"/home/tofix/.local/bin/bt-tui", NULL};
 static const char *htopcmd[] = {"st", "-e", "htop", NULL};
-static const char *bccmd[] = {"st", "-e", "bc", "-l", NULL};
+static const char *bccmd[] = {"st", "-n", "termcalc", "-g", "64x18", "-e", "bc", "-lq", NULL};
 static const char *calendarcmd[] = {"gsimplecal", NULL};
 static const char *qurancmd[] = {"/home/tofix/.local/bin/quran.sh", NULL};
 static const char *mpvstreamcmd[] = {

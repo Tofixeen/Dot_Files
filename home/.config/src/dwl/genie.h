@@ -30,6 +30,7 @@ struct Genie {
 };
 
 static struct wl_list genies;
+static void geniedraw(Genie *g);
 
 static double
 smooth(double u)
@@ -175,8 +176,12 @@ genie(Client *c, int in)
 	}
 	g->in = in;
 	genietarget(g);
-	if (!turned)
+	if (!turned) {
 		genieglide(g, 1.0);
+		/* put it in its place now: its parts are made at 0,0, and another monitor
+		 * there may draw before the first step (a flash on that screen) */
+		geniedraw(g);
+	}
 	g->waited = 0;
 	/* no other animation below it: the window is found in its final place */
 	c->anim.active = c->anim.fade = c->anim.out = 0;

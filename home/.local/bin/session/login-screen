@@ -1,0 +1,43 @@
+#!/bin/sh
+# login-screen install   copy the login screen to /etc/greetd (run it again after editing it)
+# login-screen on        use it on tty1 from the next start (the other ttys keep the text login)
+# login-screen off       text login on tty1 again, from the next start
+# Source: ~/.config/quickshell/macgreet, and the face it shares with the lock screen in ../maclock
+set -e
+src=$HOME/.config/quickshell
+to=/etc/greetd/macgreet
+tty1=/etc/systemd/system/getty.target.wants/getty@tty1.service
+
+install_files() {
+	doas rm -rf "$to"
+	doas install -d "$to/shaders" "$to/icons/macos-sequoia/cursors"
+	doas install -m 644 "$src"/maclock/[!s]*.qml "$src/macgreet/shell.qml" "$src/macgreet/fonts.conf" "$to/"
+	doas install -m 644 "$src"/maclock/shaders/*.qsb "$to/shaders/"
+	doas install -m 644 "$HOME/.local/share/fonts/Inter/InterVariable.ttf" "$to/"
+	for c in default left_ptr text pointer; do      # the user's own cursor theme, only what is needed
+		f=$HOME/.local/share/icons/macos-sequoia/cursors/$c
+		[ ! -e "$f" ] || doas install -m 644 "$(realpath "$f")" "$to/icons/macos-sequoia/cursors/$c"
+	done
+	doas install -m 755 "$src/macgreet/start" "$to/"
+	doas install -m 644 "$src/macgreet/config.toml" /etc/greetd/config.toml
+	doas install -D -m 644 "$src/macgreet/greetd-fallback.conf" /etc/systemd/system/greetd.service.d/fallback.conf
+	doas install -d -o greeter -g greeter -m 700 /var/cache/macgreet
+	doas install -d -o "$(id -un)" -m 755 /var/lib/macgreet         # lockwall puts the wallpaper here
+	doas systemctl daemon-reload
+	"$HOME/.local/bin/lockwall"
+}
+
+case $1 in
+install) install_files; echo "Installed." ;;
+on)
+	[ -x "$to/start" ] || install_files
+	doas systemctl enable greetd.service
+	# only this link: "systemctl disable getty@tty1" would take the text login from tty2-6 too
+	doas rm -f "$tty1"
+	echo "The next start shows the login screen on tty1." ;;
+off)
+	doas systemctl disable greetd.service
+	doas ln -sf /usr/lib/systemd/system/getty@.service "$tty1"
+	echo "The next start shows the text login on tty1." ;;
+*) sed -n '2,5s/^# //p' "$0"; exit 1 ;;
+esac

@@ -1,0 +1,12 @@
+# greetd: login screen on tty1. Installed by "login-screen install".
+# Its parser is not real TOML: never put a comment behind a value, greetd then refuses to start.
+[terminal]
+vt = 1
+
+# zsh reads its own files, as with the text login
+[general]
+source_profile = false
+
+[default_session]
+command = "/etc/greetd/macgreet/start"
+user = "greeter"

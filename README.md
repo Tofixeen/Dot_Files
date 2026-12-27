@@ -24,6 +24,7 @@ It runs these steps. Each one also works alone (`install.sh home`) and can be re
 | `floorp` | Makes the Floorp profile, downloads its extensions |
 | `system` | Copies `system/` to `/`; the T480 files only on a T480 |
 | `services` | Switches services on and off, sets groups, firewall and zsh as login shell |
+| `login` | macOS login screen on tty1; `login-screen off` brings the text login back |
 
 Replaced files are kept in `~/.dotfiles-backup-DATE`. A package that fails does not stop the rest; the list at the end names it. Then restart and log in on tty1: the desktop starts by itself.
 
@@ -42,11 +43,12 @@ Left to do by hand:
 
 ## How it fits together
 
-Login on tty1 → `~/.config/zsh/.zprofile` → `startdwl` (sets the environment) → `dwl` → `autostart.sh` (bar, wallpaper, clipboard history, idle lock).
+Login screen on tty1 (greetd → cage → `~/.config/quickshell/macgreet`; tty2-6 keep the text login) → `~/.config/zsh/.zprofile` → `startdwl` (sets the environment) → `dwl` → `autostart.sh` (bar, wallpaper, clipboard history, idle lock).
 
 | Part | Program | Where |
 |---|---|---|
 | Windows, animations, title bars, gestures | dwl + scenefx | `~/.config/src/dwl` |
+| Lock screen; login screen (same face, installed with `login-screen install`) | Quickshell | `~/.config/quickshell/maclock`, `macgreet` |
 | Menu bar, Dock, Spotlight, Control Center, notifications | Quickshell | `~/.config/quickshell/macbar` |
 | Lock screen | Quickshell (swaylock if it fails) | `~/.config/quickshell/maclock` |
 | Terminal | st | `~/.config/src/st` |

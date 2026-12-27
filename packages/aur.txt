@@ -4,6 +4,7 @@ bridge-utils
 dbgate-bin
 eclipse-cpp-bin
 figma-linux-bin
+goldendict-ng
 herdr-app-bin
 herdr-bin
 herdr-core-bin

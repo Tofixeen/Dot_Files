@@ -1,0 +1,239 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <menu id="window_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Basic</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">basic</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Scientific</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">advanced</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Financial</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">financial</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Programmer</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">programming</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Keyboard</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">keyboard</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Convert</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">conversion</attribute>
+      </item>
+    </section>
+  </menu>
+  <menu id="primary_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Basic</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">basic</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Scientific</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">advanced</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Financial</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">financial</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Programmer</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">programming</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Keyboard</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">keyboard</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Convert</attribute>
+        <attribute name="action">win.mode</attribute>
+        <attribute name="target">conversion</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_New Window</attribute>
+        <attribute name="action">app.new-window</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Clear History</attribute>
+        <attribute name="action">win.clear</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+    </section>
+    <section>
+      <attribute name="label" translatable="yes">Result Format</attribute>
+      <item>
+        <attribute name="label" translatable="yes">_Automatic</attribute>
+        <attribute name="action">win.number-format</attribute>
+        <attribute name="target">automatic</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Fixed</attribute>
+        <attribute name="action">win.number-format</attribute>
+        <attribute name="target">fixed</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Scientific</attribute>
+        <attribute name="action">win.number-format</attribute>
+        <attribute name="target">scientific</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Engineering</attribute>
+        <attribute name="action">win.number-format</attribute>
+        <attribute name="target">engineering</attribute>
+      </item>
+    </section>
+    <section>
+      <attribute name="id">help-section</attribute>
+      <item>
+        <attribute name="label" translatable="yes">_Preferences</attribute>
+        <attribute name="action">win.preferences</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Keyboard Shortcuts</attribute>
+        <attribute name="action">app.shortcuts</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Help</attribute>
+        <attribute name="action">app.help</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">A_bout Calculator</attribute>
+        <attribute name="action">app.about</attribute>
+      </item>
+    </section>
+  </menu>
+  <template class="MathWindow" parent="AdwApplicationWindow">
+    <property name="resizable">false</property>
+    <property name="width-request">264</property>
+    <property name="height-request">-1</property>
+    <property name="title" translatable="yes">Calculator</property>
+    <child>
+      <object class="AdwToolbarView">
+        <property name="top-bar-style">1</property>
+        <child type="top">
+          <object class="AdwHeaderBar" id="headerbar">
+            <child>
+              <object class="GtkButton" id="back_button">
+                <property name="icon-name">go-previous-symbolic</property>
+                <property name="action-name">win.back</property>
+                <property name="tooltip-text" translatable="yes">Financial</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkMenuButton" id="primary_menu_button">
+                <property name="icon-name">open-menu-symbolic</property>
+                <property name="receives-default">false</property>
+                <property name="menu-model">primary_menu</property>
+                <property name="primary">true</property>
+                <property name="tooltip-text" translatable="yes">Main Menu</property>
+              </object>
+            </child>
+            <child type="title">
+              <object class="GtkBox">
+                <property name="visible">false</property>
+                <child>
+                  <object class="GtkMenuButton" id="menu_button">
+                    <property name="menu-model">window_menu</property>
+                    <property name="focus-on-click">false</property>
+                    <property name="always-show-arrow">true</property>
+                    <property name="can-shrink">true</property>
+                    <property name="tooltip-text" translatable="yes">Mode Selection</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="undo_button">
+                    <property name="icon-name">edit-undo-symbolic</property>
+                    <property name="focus-on-click">false</property>
+                    <property name="action-name">win.undo</property>
+                    <property name="tooltip-text" translatable="yes">Undo</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="redo_button">
+                    <property name="icon-name">edit-redo-symbolic</property>
+                    <property name="focus-on-click">false</property>
+                    <property name="action-name">win.redo</property>
+                    <property name="tooltip-text" translatable="yes">Redo</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="AdwClamp">
+            <property name="tightening-threshold">1100</property>
+            <property name="maximum-size">1100</property>
+            <property name="unit">0</property>
+            <child>
+              <object class="GtkBox">
+                <property name="vexpand">true</property>
+                <property name="orientation">1</property>
+                <child>
+                  <object class="GtkBox" id="display_box">
+                    <property name="overflow">1</property>
+                    <property name="orientation">1</property>
+                    <style>
+                      <class name="card" />
+                      <class name="display-container" />
+                    </style>
+                    <child>
+                      <object class="HistoryView" id="history">
+                        <property name="overflow">hidden</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="MathDisplay" id="_display">
+                        <property name="equation" bind-source="MathWindow" bind-property="equation" bind-flags="sync-create" />
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="MathConverter" id="_converter">
+                    <property name="equation" bind-source="MathWindow" bind-property="equation" bind-flags="sync-create" />
+                    <style>
+                      <class name="card" />
+                      <class name="display-container" />
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="MathButtons" id="_buttons">
+                    <property name="equation" bind-source="MathWindow" bind-property="equation" bind-flags="sync-create" />
+                    <property name="converter">_converter</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+    <style>
+      <class name="mac-calc" />
+    </style>
+  </template>
+</interface>

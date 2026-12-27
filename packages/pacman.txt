@@ -5,6 +5,7 @@ aircrack-ng
 alsa-utils
 ananicy-cpp
 antigravity
+arch-wiki-docs
 asciiquarium
 awww
 bandwhich
@@ -27,6 +28,7 @@ cachyos-mirrorlist
 cachyos-settings
 cachyos-v3-mirrorlist
 cachyos-v4-mirrorlist
+cage
 calibre
 ccache
 checksec
@@ -46,6 +48,7 @@ dmidecode
 dnsmasq
 docker
 docker-compose
+dotnet-sdk
 earlyoom
 easyeffects
 eclipse-ecj
@@ -71,9 +74,11 @@ git
 git-delta
 github-cli
 glibc
+gnome-calculator
 gnome-keyring
 gnome-themes-extra
 go
+greetd
 grim
 gsimplecal
 guvcview
@@ -103,6 +108,7 @@ kexec-tools
 kicad
 kicad-library
 kicad-library-3d
+kotlin
 ksnip
 lact
 lazygit
@@ -179,6 +185,8 @@ pavucontrol
 pcmanfm
 perf
 perl-image-exiftool
+perl-padwalker
+php
 pipewire-alsa
 pipewire-jack
 pipewire-pulse
@@ -210,6 +218,7 @@ rnote
 rofi
 rsync
 rtkit
+rust
 s-tui
 sagemath
 satty
@@ -285,6 +294,7 @@ wayland-protocols
 wdisplays
 wf-recorder
 wget
+wikiman
 wine
 wine-gecko
 wine-mono
@@ -334,6 +344,7 @@ xournalpp
 xsel
 xsettingsd
 yt-dlp
+zim
 zlib-ng-compat
 zoxide
 zram-generator

@@ -9,6 +9,7 @@
 #   install.sh floorp     Floorp profile: look, settings, extensions
 #   install.sh system     copy system/ to / (T480 files only on a T480)
 #   install.sh services   switch services on and off, groups, login shell
+#   install.sh login      macOS login screen on tty1 (needs packages and home; "login-screen off" undoes it)
 # Every step can be repeated. Replaced files go to ~/.dotfiles-backup-DATE.
 set -euo pipefail
 R=$(cd "$(dirname "$0")" && pwd)
@@ -230,7 +231,7 @@ services() {
 	say "Services, groups, login shell"
 	local u g
 	while read -r u; do
-		case $u in throttled.service|thinkfan*) t480 || continue ;; esac
+		case $u in throttled.service|thinkfan*) t480 || continue ;; greetd.service) continue ;; esac   # greetd: step "login"
 		root systemctl enable "$u" || warn "service $u was not switched on"
 	done <"$R/packages/services-enabled.txt"
 	# Wi-Fi belongs to iwd here, NetworkManager would fight over it
@@ -247,10 +248,16 @@ services() {
 	[ "$(getent passwd "$ME" | cut -d: -f7)" = /usr/bin/zsh ] || root chsh -s /usr/bin/zsh "$ME"
 }
 
+login() {
+	say "Login screen"
+	command -v greetd >/dev/null && command -v cage >/dev/null || { warn "greetd or cage is missing: run 'install.sh packages', then 'install.sh login'"; return 0; }
+	"$B/login-screen" install && "$B/login-screen" on || warn "the login screen was not switched on, tty1 keeps the text login"
+}
+
 [ "$(id -u)" != 0 ] || { echo "Run this as your normal user; it asks for root when needed." >&2; exit 1; }
 case ${1:-} in
-all) for s in repos packages home look build floorp system services; do "$s"; done ;;
-repos|packages|home|look|build|floorp|system|services) "$1" ;;
+all) for s in repos packages home look build floorp system services login; do "$s"; done ;;
+repos|packages|home|look|build|floorp|system|services|login) "$1" ;;
 *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p}' "$0"; exit 2 ;;
 esac
 if [ ${#FAILED[@]} -gt 0 ]; then

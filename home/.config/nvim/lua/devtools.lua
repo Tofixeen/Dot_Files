@@ -1,938 +1,505 @@
--- lua/devtools.lua
+-- lua/devtools.lua — run and debug anything, like an IDE
 --
--- Minimal development workflow for Neovim 0.12+:
---   F5      run the current file in a persistent bottom terminal
---   <F4>    stop the current run/debug session
---   F6      start/continue debugging the current file
---   F9      toggle breakpoint
---   F10     step over
---   F8      step into (F11 is full screen in dwl)
---   <S-F8>  step out
+--   F5        run: the file, or what was picked last for this project
+--   F6        debug the same thing / continue to the next breakpoint
+--   F7        menu: file, framework commands, make targets, own command, ...
+--             (Shift+F5 does the same)
+--   F4        stop; when nothing runs, close the result window
+--   F9        breakpoint           Shift+F9  breakpoint with a condition
+--   F10       step over
+--   F8        step into (F11 is full screen in dwl)   Shift+F8  step out
+--   F12       show / hide the result window
 --
--- The module intentionally avoids a task-runner and terminal plugin.  The
--- existing Neovim APIs are enough for a small, predictable workflow.
+-- Build commands and built programs: ~/dev/runner (README.md there)
+-- Parts:  devtools/langs.lua     how to run one file; devtools/defaults.lua the commands
+--         devtools/libs.lua      finds the libraries and imports a file uses
+--         devtools/projects.lua  what a project offers (frameworks, make, ...)
+--         devtools/debug.lua     debuggers
+--         devtools/panel.lua     the result window at the bottom
+--         devtools/util.lua      helpers, remembered choices
+
+local util = require("devtools.util")
+local panel = require("devtools.panel")
+local langs = require("devtools.langs")
+local libs = require("devtools.libs")
+local projects = require("devtools.projects")
+local debugger = require("devtools.debug")
 
 local M = {}
 
-local state = {
-	terminal_win = nil,
-	terminal_buf = nil,
-	terminal_job = nil,
+local root_markers = {
+	".git",
+	"Cargo.toml",
+	"go.mod",
+	"package.json",
+	"pyproject.toml",
+	"uv.lock",
+	"Makefile",
+	"CMakeLists.txt",
+	"pom.xml",
+	"build.gradle",
+	"build.gradle.kts",
+	".classpath", -- Eclipse
+	".project",
+	".settings",
 }
 
-local run_dir = vim.fn.stdpath("state") .. "/devtools"
+local last_file -- { file, ft }: F5 also works from the result window or file tree
+local last_run -- options of the last panel.run
 
-local function notify(msg, level)
-	vim.notify(msg, level or vim.log.levels.INFO, { title = "DevTools" })
-end
-
-local function executable(name)
-	return vim.fn.executable(name) == 1
-end
-
-local function require_executable(name)
-	if executable(name) then
-		return true
+-- What the keys act on
+local function context()
+	local buf = vim.api.nvim_get_current_buf()
+	local name = vim.api.nvim_buf_get_name(buf)
+	if vim.bo[buf].buftype == "" and name ~= "" then
+		last_file = { file = vim.fs.normalize(vim.fn.fnamemodify(name, ":p")), ft = vim.bo[buf].filetype }
 	end
-	notify("Required executable not found: " .. name, vim.log.levels.ERROR)
-	return false
-end
-
-local function current_file()
-	local file = vim.api.nvim_buf_get_name(0)
-	if file == "" then
-		notify("The current buffer has no file", vim.log.levels.ERROR)
-		return nil
-	end
-	return vim.fs.normalize(file)
-end
-
-local function current_dir(file)
-	return vim.fs.dirname(file)
-end
-
-local function project_root(file)
-	local root = vim.fs.root(file, {
-		".git",
-		"Cargo.toml",
-		"go.mod",
-		"package.json",
-		"pyproject.toml",
-		"uv.lock",
-		"Makefile",
-		"CMakeLists.txt",
-	})
-	return root or current_dir(file)
-end
-
-local function shellescape(value)
-	return vim.fn.shellescape(value)
-end
-
-local function timed_command(command)
-	if executable("/usr/bin/time") then
-		local format = "\\n[DevTools] Elapsed time: %e s\\n"
-		return string.format("/usr/bin/time -f %s sh -c %s", shellescape(format), shellescape(command))
-	end
-	return command
-end
-
-local function is_valid_window(win)
-	return win ~= nil and vim.api.nvim_win_is_valid(win)
-end
-
-local function is_valid_buffer(buf)
-	return buf ~= nil and vim.api.nvim_buf_is_valid(buf)
-end
-
-local function ensure_terminal()
-	if is_valid_window(state.terminal_win) then
-		vim.api.nvim_set_current_win(state.terminal_win)
-		return state.terminal_win
-	end
-
-	if not is_valid_buffer(state.terminal_buf) then
-		state.terminal_buf = vim.api.nvim_create_buf(false, true)
-		vim.bo[state.terminal_buf].bufhidden = "hide"
-		vim.b[state.terminal_buf].devtools_terminal = true
-	end
-
-	vim.cmd("botright split")
-	state.terminal_win = vim.api.nvim_get_current_win()
-	vim.api.nvim_win_set_buf(state.terminal_win, state.terminal_buf)
-	vim.cmd("resize 12")
-
-	return state.terminal_win
-end
-
-local function stop_run_job()
-	if state.terminal_job and state.terminal_job > 0 then
-		pcall(vim.fn.jobstop, state.terminal_job)
-	end
-	state.terminal_job = nil
-end
-
-local function start_terminal(command, cwd, on_exit, timed)
-	ensure_terminal()
-	stop_run_job()
-
-	if timed then
-		command = timed_command(command)
-	end
-
-	-- Create the replacement buffer before deleting the old one. Deleting a
-	-- buffer that is currently displayed can cause Neovim to replace or close
-	-- the window, which would invalidate state.terminal_win.
-	local old_buf = state.terminal_buf
-	local new_buf = vim.api.nvim_create_buf(false, true)
-	vim.bo[new_buf].bufhidden = "hide"
-	vim.b[new_buf].devtools_terminal = true
-
-	if not is_valid_window(state.terminal_win) then
-		state.terminal_win = nil
-		ensure_terminal()
-	end
-
-	vim.api.nvim_win_set_buf(state.terminal_win, new_buf)
-	vim.api.nvim_set_current_win(state.terminal_win)
-	state.terminal_buf = new_buf
-
-	if is_valid_buffer(old_buf) and old_buf ~= new_buf then
-		pcall(vim.api.nvim_buf_delete, old_buf, { force = true })
-	end
-
-	state.terminal_job = vim.fn.termopen(command, {
-		cwd = cwd,
-		on_exit = function(_, code, _)
-			state.terminal_job = nil
-			if on_exit then
-				vim.schedule(function()
-					on_exit(code)
-				end)
-			end
-		end,
-	})
-
-	if state.terminal_job <= 0 then
-		notify("Failed to start terminal job", vim.log.levels.ERROR)
-		state.terminal_job = nil
-		return false
-	end
-
-	vim.cmd("startinsert")
-	return true
-end
-
-local function file_has_main(path)
-	local f = io.open(path, "r")
-	if not f then
-		return false
-	end
-	local content = f:read("*a")
-	f:close()
-	if not content then
-		return false
-	end
-	content = content:gsub("//.-\n", "\n")
-	content = content:gsub("/%*.-%*/", "")
-	return content:match("%f[%a]int%s+main%s*%(") ~= nil or content:match("%f[%a]auto%s+main%s*%(") ~= nil
-end
-
-local function cpp_sources_for_file(file)
-	local dir = vim.fs.dirname(file)
-	local entries = vim.fn.globpath(dir, "*.cpp", false, true)
-	vim.list_extend(entries, vim.fn.globpath(dir, "*.cc", false, true))
-	vim.list_extend(entries, vim.fn.globpath(dir, "*.cxx", false, true))
-
-	if #entries <= 1 then
-		return { file }
-	end
-
-	local helpers = {}
-	local mains = {}
-	local current_has_main = file_has_main(file)
-
-	for _, p in ipairs(entries) do
-		if file_has_main(p) then
-			table.insert(mains, p)
-		else
-			table.insert(helpers, p)
-		end
-	end
-
-	local compile_sources = {}
-	if current_has_main then
-		table.insert(compile_sources, file)
-		for _, h in ipairs(helpers) do
-			if h ~= file then
-				table.insert(compile_sources, h)
-			end
-		end
+	local c = {}
+	if last_file then
+		c.file, c.ft = last_file.file, last_file.ft
+		c.dir = vim.fs.dirname(c.file)
+		c.root = vim.fs.root(c.file, root_markers) or c.dir
 	else
-		local main_candidate = nil
-		for _, m in ipairs(mains) do
-			local stem = vim.fs.basename(m):lower()
-			if stem == "main.cpp" or stem == "main.cc" or stem == "main.cxx" then
-				main_candidate = m
-				break
-			end
-		end
-		if not main_candidate and #mains == 1 then
-			main_candidate = mains[1]
-		end
-
-		if main_candidate then
-			table.insert(compile_sources, main_candidate)
-			for _, h in ipairs(helpers) do
-				table.insert(compile_sources, h)
-			end
-		else
-			table.insert(compile_sources, file)
-			for _, h in ipairs(helpers) do
-				if h ~= file then
-					table.insert(compile_sources, h)
-				end
-			end
-		end
+		c.dir = vim.fs.normalize(vim.fn.getcwd())
+		c.root, c.ft = c.dir, ""
 	end
-	return compile_sources
+
+	-- programs installed inside the project (venv, node_modules) come first
+	local path = {}
+	for _, bin in ipairs({ ".venv/bin", "venv/bin", "node_modules/.bin", "vendor/bin" }) do
+		local found = vim.fs.find(bin, { path = c.dir, upward = true, stop = vim.env.HOME, type = "directory" })
+		vim.list_extend(path, found)
+	end
+	c.env = { PYTHONPYCACHEPREFIX = util.state_dir .. "/pycache" } -- no __pycache__ beside the sources
+	if #path > 0 then
+		c.env.PATH = table.concat(path, ":") .. ":" .. vim.env.PATH
+	end
+	return c
 end
 
-local function c_sources_for_file(file)
-	local dir = vim.fs.dirname(file)
-	local entries = vim.fn.globpath(dir, "*.c", false, true)
-
-	if #entries <= 1 then
-		return { file }
-	end
-
-	local helpers = {}
-	local mains = {}
-	local current_has_main = file_has_main(file)
-
-	for _, p in ipairs(entries) do
-		if file_has_main(p) then
-			table.insert(mains, p)
-		else
-			table.insert(helpers, p)
-		end
-	end
-
-	local compile_sources = {}
-	if current_has_main then
-		table.insert(compile_sources, file)
-		for _, h in ipairs(helpers) do
-			if h ~= file then
-				table.insert(compile_sources, h)
-			end
-		end
-	else
-		local main_candidate = nil
-		for _, m in ipairs(mains) do
-			local stem = vim.fs.basename(m):lower()
-			if stem == "main.c" then
-				main_candidate = m
-				break
-			end
-		end
-		if not main_candidate and #mains == 1 then
-			main_candidate = mains[1]
-		end
-
-		if main_candidate then
-			table.insert(compile_sources, main_candidate)
-			for _, h in ipairs(helpers) do
-				table.insert(compile_sources, h)
-			end
-		else
-			table.insert(compile_sources, file)
-			for _, h in ipairs(helpers) do
-				if h ~= file then
-					table.insert(compile_sources, h)
-				end
-			end
-		end
-	end
-	return compile_sources
-end
-
-local function output_path(file, extension)
-	vim.fn.mkdir(run_dir, "p")
-	local hash = vim.fn.sha256(file):sub(1, 12)
-	local stem = vim.fn.fnamemodify(file, ":t:r")
-	return string.format("%s/%s-%s%s", run_dir, stem, hash, extension or "")
-end
-
-local function java_main_class(file)
-	local package_name
-	local handle = io.open(file, "r")
-	if handle then
-		for _ = 1, 80 do
-			local line = handle:read("*l")
-			if not line then
-				break
-			end
-			package_name = line:match("^%s*package%s+([%w_%.]+)%s*;")
-			if package_name then
-				break
-			end
-		end
-		handle:close()
-	end
-
-	local class_name = vim.fn.fnamemodify(file, ":t:r")
-	if package_name then
-		return package_name .. "." .. class_name
-	end
-	return class_name
-end
-
-local function typescript_runner(file)
-	if executable("tsx") then
-		return string.format("tsx %s", shellescape(file))
-	end
-	if executable("bun") then
-		return string.format("bun run %s", shellescape(file))
-	end
-	if executable("deno") then
-		return string.format("deno run --allow-all %s", shellescape(file))
-	end
-	return nil
-end
-
-local function build_run_command(file, ft)
-	local out
-	local root = project_root(file)
-
-	if ft == "python" then
-		if executable("python3") then
-			return string.format("python3 %s", shellescape(file))
-		end
-		if executable("python") then
-			return string.format("python %s", shellescape(file))
-		end
-		return nil, "python3/python is not installed"
-	end
-
-	if ft == "javascript" then
-		if not require_executable("node") then
-			return nil, "node is required for JavaScript"
-		end
-		return string.format("node %s", shellescape(file))
-	end
-
-	if ft == "javascriptreact" then
-		local cmd = typescript_runner(file)
-		if cmd then
-			return cmd
-		end
-		return nil, "Install tsx, bun, or deno to run JSX"
-	end
-
-	if ft == "typescript" or ft == "typescriptreact" then
-		local cmd = typescript_runner(file)
-		if cmd then
-			return cmd
-		end
-		return nil, "Install tsx, bun, or deno to run TypeScript/TSX"
-	end
-
-	if ft == "lua" then
-		if not require_executable("lua") then
-			return nil, "lua is required"
-		end
-		return string.format("lua %s", shellescape(file))
-	end
-
-	if ft == "c" then
-		if not executable("cc") then
-			return nil, "cc is required to compile C"
-		end
-		local sources = c_sources_for_file(file)
-		local target = sources[1] or file
-		out = output_path(target)
-		local escaped = {}
-		for _, s in ipairs(sources) do
-			table.insert(escaped, shellescape(s))
-		end
-		return string.format(
-			"cc -std=c17 -O0 -g -Wall -Wextra %s -o %s && %s",
-			table.concat(escaped, " "),
-			shellescape(out),
-			shellescape(out)
-		)
-	end
-
-	if ft == "cpp" then
-		if not executable("c++") then
-			return nil, "c++ is required to compile C++"
-		end
-		local sources = cpp_sources_for_file(file)
-		local target = sources[1] or file
-		out = output_path(target)
-		local escaped = {}
-		for _, s in ipairs(sources) do
-			table.insert(escaped, shellescape(s))
-		end
-		return string.format(
-			"c++ -std=c++20 -O0 -g -Wall -Wextra %s -o %s && %s",
-			table.concat(escaped, " "),
-			shellescape(out),
-			shellescape(out)
-		)
-	end
-
-	if ft == "rust" then
-		if vim.fn.filereadable(root .. "/Cargo.toml") == 1 and executable("cargo") then
-			return "cargo run"
-		end
-		if not require_executable("rustc") then
-			return nil, "rustc is required to compile Rust"
-		end
-		out = output_path(file)
-		return string.format("rustc -g %s -o %s && %s", shellescape(file), shellescape(out), shellescape(out))
-	end
-
-	if ft == "go" then
-		if not require_executable("go") then
-			return nil, "go is required"
-		end
-		if vim.fn.filereadable(root .. "/go.mod") == 1 then
-			return "go run ."
-		end
-		return string.format("go run %s", shellescape(file))
-	end
-
-	if ft == "java" then
-		if not require_executable("javac") or not require_executable("java") then
-			return nil, "javac and java are required"
-		end
-		local out_dir = output_path(file, "") .. "-classes"
-		local main_class = java_main_class(file)
-		return string.format(
-			"rm -rf %s && mkdir -p %s && javac -g -d %s %s && java -cp %s %s",
-			shellescape(out_dir),
-			shellescape(out_dir),
-			shellescape(out_dir),
-			shellescape(file),
-			shellescape(out_dir),
-			shellescape(main_class)
-		)
-	end
-
-	if ft == "kotlin" then
-		if not require_executable("kotlinc") or not require_executable("java") then
-			return nil, "kotlinc and java are required"
-		end
-		out = output_path(file, ".jar")
-		return string.format(
-			"kotlinc %s -include-runtime -d %s && java -jar %s",
-			shellescape(file),
-			shellescape(out),
-			shellescape(out)
-		)
-	end
-
-	if ft == "cs" then
+-- Save this project's changed files, as an IDE does before it runs
+local function save_files(c)
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		local name = vim.api.nvim_buf_get_name(buf)
 		if
-			vim.fs.find(function(name)
-				return name:match("%.csproj$") ~= nil
-			end, { path = file, upward = true })[1] and executable("dotnet")
+			vim.bo[buf].modified
+			and vim.bo[buf].buftype == ""
+			and (name == c.file or vim.startswith(name, c.root .. "/"))
 		then
-			return "dotnet run"
-		end
-		return nil, "C# F5 expects a .NET project (.csproj) or a custom launch task"
-	end
-
-	local direct = {
-		bash = "bash",
-		sh = "bash",
-		zsh = "zsh",
-		fish = "fish",
-		php = "php",
-		ruby = "ruby",
-		perl = "perl",
-		elixir = "elixir",
-		julia = "julia",
-		r = "Rscript",
-		dart = "dart run",
-		swift = "swift",
-		zig = "zig run",
-		scala = "scala",
-		ocaml = "ocaml",
-	}
-
-	local program = direct[ft]
-	if program then
-		local executable_name = program:match("^[^%s]+$")
-		if executable_name and not executable(executable_name) then
-			return nil, executable_name .. " is required"
-		end
-		return string.format("%s %s", program, shellescape(file))
-	end
-
-	if ft == "haskell" then
-		if not require_executable("ghc") then
-			return nil, "ghc is required to compile Haskell"
-		end
-		out = output_path(file)
-		return string.format("ghc -O0 -g %s -o %s && %s", shellescape(file), shellescape(out), shellescape(out))
-	end
-
-	return nil, "No runner configured for filetype: " .. (ft ~= "" and ft or "<unknown>")
-end
-
-local function cargo_package_name(cargo_toml)
-	local handle = io.open(cargo_toml, "r")
-	if not handle then
-		return nil
-	end
-
-	local in_package = false
-	for _ = 1, 120 do
-		local line = handle:read("*l")
-		if not line then
-			break
-		end
-		if line:match("^%s*%[package%]%s*$") then
-			in_package = true
-		elseif in_package then
-			local name = line:match('^%s*name%s*=%s*"([^"]+)"')
-			if name then
-				handle:close()
-				return name
-			end
-			if line:match("^%s*%[") then
-				break
-			end
-		end
-	end
-
-	handle:close()
-	return nil
-end
-
-local function rust_project_binary(file)
-	local root = vim.fs.root(file, { "Cargo.toml" })
-	if not root then
-		return nil
-	end
-
-	local relative = file:sub(#root + 2)
-	local binary
-
-	if relative == "src/main.rs" then
-		binary = cargo_package_name(root .. "/Cargo.toml")
-	else
-		binary = relative:match("^src/bin/(.+)%.rs$")
-	end
-
-	if not binary then
-		return nil
-	end
-
-	return root .. "/target/debug/" .. binary
-end
-
-local function native_debug_binary(ft, file)
-	if ft == "c" then
-		local sources = c_sources_for_file(file)
-		return output_path(sources[1] or file)
-	end
-	if ft == "cpp" then
-		local sources = cpp_sources_for_file(file)
-		return output_path(sources[1] or file)
-	end
-	if ft == "rust" then
-		return rust_project_binary(file) or output_path(file)
-	end
-	return nil
-end
-
-local function compile_for_debug(file, ft, done)
-	if ft == "c" then
-		if not require_executable("cc") then
-			return
-		end
-		local sources = c_sources_for_file(file)
-		local target = sources[1] or file
-		local out = output_path(target)
-		local escaped = {}
-		for _, s in ipairs(sources) do
-			table.insert(escaped, shellescape(s))
-		end
-		local cmd = string.format("cc -std=c17 -O0 -g -Wall -Wextra %s -o %s", table.concat(escaped, " "), shellescape(out))
-		start_terminal(cmd, current_dir(file), function(code)
-			if code == 0 then
-				done(out)
-			else
-				notify("C compilation failed; debugger was not started", vim.log.levels.ERROR)
-			end
-		end)
-		return
-	end
-
-	if ft == "cpp" then
-		if not require_executable("c++") then
-			return
-		end
-		local sources = cpp_sources_for_file(file)
-		local target = sources[1] or file
-		local out = output_path(target)
-		local escaped = {}
-		for _, s in ipairs(sources) do
-			table.insert(escaped, shellescape(s))
-		end
-		local cmd = string.format("c++ -std=c++20 -O0 -g -Wall -Wextra %s -o %s", table.concat(escaped, " "), shellescape(out))
-		start_terminal(cmd, current_dir(file), function(code)
-			if code == 0 then
-				done(out)
-			else
-				notify("C++ compilation failed; debugger was not started", vim.log.levels.ERROR)
-			end
-		end)
-		return
-	end
-
-	if ft == "rust" then
-		local root = project_root(file)
-		local cargo_binary = rust_project_binary(file)
-		if vim.fn.filereadable(root .. "/Cargo.toml") == 1 and cargo_binary then
-			if not require_executable("cargo") then
-				return
-			end
-			start_terminal("cargo build", root, function(code)
-				if code == 0 then
-					done(cargo_binary)
-				else
-					notify("Cargo build failed; debugger was not started", vim.log.levels.ERROR)
+			vim.api.nvim_buf_call(buf, function()
+				local ok, err = pcall(vim.cmd, "silent write")
+				if not ok then
+					util.err("Not saved: " .. tostring(err))
 				end
 			end)
-			return
 		end
-
-		if not require_executable("rustc") then
-			return
-		end
-		local out = native_debug_binary(ft, file)
-		local cmd = string.format("rustc -g %s -o %s", shellescape(file), shellescape(out))
-		start_terminal(cmd, current_dir(file), function(code)
-			if code == 0 then
-				done(out)
-			else
-				notify("Rust compilation failed; debugger was not started", vim.log.levels.ERROR)
-			end
-		end)
-		return
 	end
-
-	done(nil)
 end
 
-local function setup_dap()
-	local ok, dap = pcall(require, "dap")
-	if not ok then
-		return false
+local function run_in_panel(opts)
+	debugger.hide()
+	last_run = opts
+	panel.run(opts)
+end
+
+-- A library the file uses is not on this computer: say which package has it
+local function report_missing(c)
+	for header, package in pairs(c.missing or {}) do
+		util.notify(
+			package ~= "" and string.format("%s is not installed. Package: %s", header, package)
+				or header .. " is not in this project and not in an installed package",
+			vim.log.levels.WARN
+		)
 	end
+end
 
-	local debugpy = vim.fn.exepath("debugpy-adapter")
-	if debugpy ~= "" then
-		dap.adapters.python = {
-			type = "executable",
-			command = debugpy,
-		}
-		dap.configurations.python = {
-			{
-				type = "python",
-				request = "launch",
-				name = "Debug current file",
-				program = "${file}",
-				cwd = "${workspaceFolder}",
-				justMyCode = false,
-			},
-		}
+-- Python / JavaScript / Go imports that are not installed: offer to install
+-- them, then go on. One Enter; "No" runs the file as it is.
+local function with_imports(c, modules, go_on)
+	local need = c.file and libs.missing(c, langs.python(c.dir), modules)
+	if not need then
+		return go_on(c)
 	end
+	local yes, no = "Install and run:  " .. need.label, "Run without installing"
+	vim.ui.select({ yes, no }, {
+		prompt = "Not installed: " .. table.concat(need.names, ", ") .. "  ",
+		kind = "devtools",
+	}, function(answer)
+		if answer == no then
+			vim.schedule(function()
+				go_on(c)
+			end)
+		elseif answer == yes then
+			vim.schedule(function()
+				panel.run({
+					cmd = need.cmd,
+					cwd = need.cwd,
+					env = c.env,
+					title = need.label,
+					on_exit = function(code)
+						if code == 0 then
+							go_on(c)
+						end
+					end,
+				})
+			end)
+		end
+	end)
+end
 
-	local codelldb = vim.fn.exepath("codelldb")
-	if codelldb ~= "" then
-		dap.adapters.codelldb = {
-			type = "executable",
-			command = codelldb,
-		}
+-- ---- What an entry of the menu does -------------------------------------------
+local function run_file_now(c)
+	-- a run.sh of the runner folder is open: run just that
+	if vim.startswith(c.file, util.runner .. "/programs/") and vim.fs.basename(c.file) == "run.sh" then
+		return run_in_panel({ cmd = "sh " .. util.q(c.file), cwd = c.dir, env = c.env, title = c.file })
+	end
+	local spec, err = langs.resolve(c)
+	if not spec then
+		return util.notify(err, vim.log.levels.WARN)
+	end
+	report_missing(c)
+	local args = util.get("args", c.file)
+	run_in_panel({
+		cmd = "sh " .. util.q(spec.script) .. (args and " " .. args or ""),
+		cwd = c.root,
+		env = c.env,
+		title = vim.fs.basename(c.file) .. (args and " " .. args or "") .. (spec.edited and "   (your run.sh)" or ""),
+	})
+end
 
-		local native = {
-			type = "codelldb",
-			request = "launch",
-			name = "Debug current file",
-			program = function()
-				local file = current_file()
-				if not file then
-					return vim.fn.input("Executable: ", vim.fn.getcwd() .. "/", "file")
-				end
-				return native_debug_binary(vim.bo.filetype, file)
-					or vim.fn.input("Executable: ", vim.fs.dirname(file) .. "/", "file")
+local function debug_file_now(c)
+	local spec, err = langs.resolve(c)
+	if not spec then
+		return util.notify(err, vim.log.levels.WARN)
+	end
+	report_missing(c)
+	local args = require("dap.utils").splitstr(util.get("args", c.file) or "")
+	debugger.file(spec, args, { root = c.root, env = c.env })
+end
+
+local function run_file(c)
+	with_imports(c, nil, run_file_now)
+end
+
+local function debug_file(c)
+	with_imports(c, nil, debug_file_now)
+end
+
+local function run_target_now(t, c)
+	if not t.cmd then -- launch.json: start it without breakpoints
+		return debugger.target(t, { env = c.env, no_debug = true })
+	end
+	local cmd = (t.build and not t.build_only_debug) and (t.build .. " && " .. t.cmd) or t.cmd
+	run_in_panel({ cmd = cmd, cwd = t.cwd, env = c.env, title = t.name:gsub("%s%s+.*", "") })
+end
+
+-- the command is made again after an install: it may use the new Python
+local function fresh(t, c)
+	for _, new in ipairs(t.modules and projects.find(c) or {}) do
+		if new.name == t.name then
+			return new
+		end
+	end
+	return t
+end
+
+local function run_target(t, c)
+	if not t.modules then
+		return run_target_now(t, c)
+	end
+	with_imports(c, t.modules, function()
+		run_target_now(fresh(t, c), c)
+	end)
+end
+
+local function debug_target(t, c)
+	local function go()
+		debugger.target(fresh(t, c), { env = c.env })
+	end
+	if t.modules then
+		with_imports(c, t.modules, go)
+	else
+		go()
+	end
+end
+
+local function run_custom(command, c, root)
+	local cmd = command
+	if c.file then
+		local vars = langs.variables(c)
+		vars.root = util.q(root)
+		vim.fn.mkdir(util.program_dir(c.file), "p") -- for {out}
+		cmd = langs.expand(command, vars)
+	end
+	run_in_panel({ cmd = cmd, cwd = root, env = c.env, title = command })
+end
+
+-- Open a file in the editor, not in the result window
+local function open(path)
+	if vim.b.devtools_terminal then
+		vim.cmd("wincmd p")
+	end
+	vim.cmd.edit(vim.fn.fnameescape(path))
+end
+
+local function ask_command(c, root)
+	vim.ui.input({
+		prompt = "Command ({file} {dir} {stem} {root} are filled in): ",
+		default = util.get("command", root) or "",
+		completion = "shellcmdline",
+	}, function(command)
+		if command and vim.trim(command) ~= "" then
+			util.set("command", root, command)
+			util.set("choice", root, "command")
+			run_custom(command, c, root)
+		end
+	end)
+end
+
+local function ask_args(c)
+	vim.ui.input({
+		prompt = "Arguments for " .. vim.fs.basename(c.file) .. ": ",
+		default = util.get("args", c.file) or "",
+		completion = "file",
+	}, function(args)
+		if args then
+			util.set("args", c.file, vim.trim(args) ~= "" and args or nil)
+		end
+	end)
+end
+
+-- ---- Menu -----------------------------------------------------------------------
+local function menu(c, targets, root, debugging)
+	local items = {}
+	if c.file then
+		table.insert(items, {
+			label = "Current file: " .. vim.fs.basename(c.file),
+			key = "file",
+			go = function()
+				(debugging and debug_file or run_file)(c)
 			end,
-			cwd = "${workspaceFolder}",
-			stopOnEntry = false,
-		}
-
-		dap.configurations.c = { vim.deepcopy(native) }
-		dap.configurations.cpp = { vim.deepcopy(native) }
-		dap.configurations.rust = { vim.deepcopy(native) }
+		})
 	end
-
-	local dlv = vim.fn.exepath("dlv")
-	if dlv ~= "" then
-		dap.adapters.delve = {
-			type = "server",
-			port = "${port}",
-			executable = {
-				command = dlv,
-				args = { "dap", "-l", "127.0.0.1:${port}" },
-			},
-		}
-		dap.configurations.go = {
-			{
-				type = "delve",
-				name = "Debug current file",
-				request = "launch",
-				program = "${file}",
-			},
-			{
-				type = "delve",
-				name = "Debug package",
-				request = "launch",
-				program = "${workspaceFolder}",
-			},
-		}
-	end
-
-	local js_debug = vim.fn.exepath("js-debug-adapter")
-	if js_debug ~= "" then
-		dap.adapters["pwa-node"] = {
-			type = "server",
-			host = "127.0.0.1",
-			port = "${port}",
-			executable = {
-				command = js_debug,
-				args = { "${port}" },
-			},
-		}
-
-		local js_config = {
-			type = "pwa-node",
-			request = "launch",
-			name = "Debug current file",
-			program = "${file}",
-			cwd = "${workspaceFolder}",
-			console = "integratedTerminal",
-			sourceMaps = true,
-		}
-
-		dap.configurations.javascript = { vim.deepcopy(js_config) }
-		dap.configurations.javascriptreact = { vim.deepcopy(js_config) }
-		dap.configurations.typescript = { vim.deepcopy(js_config) }
-		dap.configurations.typescriptreact = { vim.deepcopy(js_config) }
-	end
-
-	local netcoredbg = vim.fn.exepath("netcoredbg")
-	if netcoredbg ~= "" then
-		dap.adapters.coreclr = {
-			type = "executable",
-			command = netcoredbg,
-			args = { "--interpreter=vscode" },
-		}
-		dap.configurations.cs = {
-			{
-				type = "coreclr",
-				name = "Launch .NET DLL",
-				request = "launch",
-				program = function()
-					return vim.fn.input("Path to DLL: ", vim.fn.getcwd() .. "/bin/Debug/", "file")
+	for _, t in ipairs(targets) do
+		if not debugging or t.debug then
+			table.insert(items, {
+				label = t.name,
+				key = not t.once and "target:" .. t.name or nil,
+				go = function()
+					if debugging then
+						debug_target(t, c)
+					else
+						run_target(t, c)
+					end
 				end,
-			},
-		}
+			})
+		end
+	end
+	if not debugging then
+		local own = util.get("command", root)
+		if own then
+			table.insert(items, {
+				label = "Own command: " .. own,
+				key = "command",
+				go = function()
+					run_custom(own, c, root)
+				end,
+			})
+		end
+		table.insert(items, {
+			label = "Type a command ...",
+			go = function()
+				ask_command(c, root)
+			end,
+		})
+		if c.file then
+			table.insert(items, {
+				label = "Set arguments for " .. vim.fs.basename(c.file) .. " ...",
+				go = function()
+					ask_args(c)
+				end,
+			})
+			table.insert(items, {
+				label = "Edit run.sh  (how this program is built)",
+				go = function()
+					local spec, err = langs.resolve(c)
+					if spec then
+						open(spec.script)
+					else
+						util.notify(err, vim.log.levels.WARN)
+					end
+				end,
+			})
+			table.insert(items, {
+				label = "Edit " .. c.ft .. ".conf  (how every " .. c.ft .. " file is built)",
+				go = function()
+					open(langs.conf_path(c.ft))
+				end,
+			})
+		end
 	end
 
-	return true
+	local chosen = util.get("choice", root)
+	vim.ui.select(items, {
+		prompt = debugging and "Debug: " or "Run: ",
+		kind = "devtools", -- init.lua shows this kind at the bottom
+		format_item = function(item)
+			return item.label .. (item.key and item.key == chosen and "   ← F5" or "")
+		end,
+	}, function(item)
+		if not item then
+			return
+		end
+		if item.key then
+			util.set("choice", root, item.key)
+		end
+		-- let the menu window close first
+		vim.schedule(item.go)
+	end)
 end
 
-local function open_dap_view()
-	pcall(vim.cmd, "DapViewOpen")
+-- F5 and F6: do what was picked for this project. Ask only when the project
+-- can start an app and nothing has been picked yet.
+local function start(debugging)
+	local c = context()
+	save_files(c)
+	local targets, root = projects.find(c)
+	local choice = util.get("choice", root)
+	local own = util.get("command", root)
+
+	if choice == "command" and own and not debugging then
+		return run_custom(own, c, root)
+	end
+	for _, t in ipairs(targets) do
+		if choice == "target:" .. t.name then
+			if not debugging then
+				return run_target(t, c)
+			elseif t.debug then
+				return debug_target(t, c)
+			end
+		end
+	end
+
+	local app = vim.iter(targets):any(function(t)
+		return t.main and (not debugging or t.debug)
+	end)
+	if c.file and (choice == "file" or not app) then
+		return (debugging and debug_file or run_file)(c)
+	end
+	menu(c, targets, root, debugging)
 end
 
-local function close_dap_view()
-	pcall(vim.cmd, "DapViewClose")
-end
-
-local function start_debug()
-	local dap = require("dap")
-	local ft = vim.bo.filetype
-	local file = current_file()
-	if not file then
-		return
+-- ---- Keys -------------------------------------------------------------------------
+function M.run()
+	-- inside the result window: run the same thing again
+	if vim.b.devtools_terminal and last_run then
+		save_files(context())
+		return run_in_panel(last_run)
 	end
-
-	-- Native single-file languages need a debug build first.
-	if ft == "c" or ft == "cpp" or ft == "rust" then
-		compile_for_debug(file, ft, function(_)
-			dap.continue()
-		end)
-		return
-	end
-
-	dap.continue()
-end
-
-function M.run_file()
-	local file = current_file()
-	if not file then
-		return
-	end
-
-	local command, err = build_run_command(file, vim.bo.filetype)
-	if not command then
-		notify(err or "No runner available", vim.log.levels.ERROR)
-		return
-	end
-
-	start_terminal(command, project_root(file), nil, true)
-end
-
-function M.stop()
-	stop_run_job()
-
-	local dap = package.loaded.dap
-	if dap and dap.session() then
-		pcall(dap.terminate)
-	end
+	start(false)
 end
 
 function M.debug()
-	-- Adapters may have been installed with :ToolsInstall after startup.
-	setup_dap()
-
-	local ok = pcall(require, "dap")
-	if not ok then
-		notify("nvim-dap is not available", vim.log.levels.ERROR)
-		return
+	if debugger.session() then
+		require("dap").continue()
+	else
+		start(true)
 	end
-	open_dap_view()
-	start_debug()
 end
 
-function M.toggle_breakpoint()
-	require("dap").toggle_breakpoint()
+function M.menu()
+	local c = context()
+	save_files(c)
+	local targets, root = projects.find(c)
+	menu(c, targets, root, false)
+end
+
+function M.stop()
+	if debugger.session() then
+		require("dap").terminate()
+	elseif not panel.stop() then
+		panel.hide()
+		debugger.hide()
+	end
+end
+
+function M.toggle()
+	if panel.is_open() then
+		panel.hide()
+	elseif debugger.view_open() then
+		debugger.hide()
+	elseif debugger.session() then
+		debugger.show()
+	elseif not panel.show() then
+		util.notify("Nothing has run yet. F5 runs, F7 shows the menu.")
+	end
 end
 
 function M.setup()
-	local dap_ok = setup_dap()
-	if dap_ok then
-		local dap = require("dap")
-		dap.listeners.after.event_initialized["devtools-dap-view"] = open_dap_view
-		dap.listeners.before.event_terminated["devtools-dap-view"] = close_dap_view
-		dap.listeners.before.event_exited["devtools-dap-view"] = close_dap_view
+	debugger.setup()
+
+	-- The editor (clangd) gets the same library flags as F5
+	vim.api.nvim_create_autocmd({ "LspAttach", "BufWritePost" }, {
+		group = vim.api.nvim_create_augroup("DevToolsClangd", { clear = true }),
+		callback = function(ev)
+			vim.schedule(function()
+				if vim.api.nvim_buf_is_valid(ev.buf) then
+					libs.teach_clangd(ev.buf, langs.compile_command)
+				end
+			end)
+		end,
+	})
+
+	local command = vim.api.nvim_create_user_command
+	command("RunFile", M.run, { desc = "Run (F5)" })
+	command("RunMenu", M.menu, { desc = "Run menu (F7)" })
+	command("DebugFile", M.debug, { desc = "Debug (F6)" })
+	command("DevToolsStop", M.stop, { desc = "Stop running/debugging (F4)" })
+
+	-- In a terminal, Shift+F5/F8/F9 arrive as F17/F20/F21
+	local function map(modes, keys, fn, desc)
+		for _, key in ipairs(keys) do
+			vim.keymap.set(modes, key, function()
+				if vim.fn.mode() ~= "n" then
+					vim.cmd.stopinsert()
+				end
+				vim.schedule(fn)
+			end, { silent = true, desc = desc })
+		end
+	end
+	local function dap(name)
+		return function()
+			if name:match("^step") and not debugger.session() then
+				return util.notify("Not debugging. F9 sets a breakpoint, F6 starts.")
+			end
+			require("dap")[name]()
+		end
 	end
 
-	vim.api.nvim_create_user_command("RunFile", M.run_file, {
-		desc = "Run current file in the bottom terminal",
-	})
+	local all = { "n", "i", "t" }
+	map(all, { "<F4>" }, M.stop, "Stop run/debug")
+	map(all, { "<F5>" }, M.run, "Run")
+	map(all, { "<F6>" }, M.debug, "Debug / continue")
+	map(all, { "<F7>", "<S-F5>", "<F17>" }, M.menu, "Run menu")
+	map(all, { "<F12>" }, M.toggle, "Show/hide results")
+	map({ "n", "i" }, { "<F9>" }, dap("toggle_breakpoint"), "Toggle breakpoint")
+	map({ "n", "i" }, { "<S-F9>", "<F21>" }, function()
+		vim.ui.input({ prompt = "Stop here only if: " }, function(condition)
+			if condition and condition ~= "" then
+				require("dap").set_breakpoint(condition)
+			end
+		end)
+	end, "Breakpoint with a condition")
+	map(all, { "<F10>" }, dap("step_over"), "Debugger step over")
+	map(all, { "<F8>" }, dap("step_into"), "Debugger step into")
+	map(all, { "<S-F8>", "<F20>" }, dap("step_out"), "Debugger step out")
 
-	vim.api.nvim_create_user_command("DebugFile", M.debug, {
-		desc = "Debug current file",
-	})
-
-	vim.api.nvim_create_user_command("DevToolsStop", M.stop, {
-		desc = "Stop running/debugging process",
-	})
-
-	local map = vim.keymap.set
-
-	map("n", "<F5>", M.run_file, {
-		silent = true,
-		desc = "Run current file",
-	})
-
-	map("n", "<F4>", M.stop, {
-		silent = true,
-		desc = "Stop run/debug session",
-	})
-
-	map("n", "<F6>", M.debug, {
-		silent = true,
-		desc = "Start/continue debugging",
-	})
-
-	map("n", "<F9>", M.toggle_breakpoint, {
-		silent = true,
-		desc = "Toggle breakpoint",
-	})
-
-	map("n", "<F10>", function()
-		require("dap").step_over()
-	end, {
-		silent = true,
-		desc = "Debugger step over",
-	})
-
-	map("n", "<F8>", function()
-		require("dap").step_into()
-	end, {
-		silent = true,
-		desc = "Debugger step into",
-	})
-
-	map("n", "<S-F8>", function()
-		require("dap").step_out()
-	end, {
-		silent = true,
-		desc = "Debugger step out",
-	})
-
-	map("n", "<leader>dv", open_dap_view, {
-		silent = true,
-		desc = "Debugger view",
-	})
+	vim.keymap.set("n", "<leader>dv", M.toggle, { silent = true, desc = "Show/hide results" })
+	vim.keymap.set({ "n", "x" }, "<leader>dh", "<cmd>DapViewHover<CR>", { silent = true, desc = "Value under cursor" })
+	vim.keymap.set("n", "<leader>dw", "<cmd>DapViewWatch<CR>", { silent = true, desc = "Watch this expression" })
+	vim.keymap.set("n", "<leader>dc", function()
+		require("dap").run_to_cursor()
+	end, { silent = true, desc = "Run to cursor" })
 end
 
 return M

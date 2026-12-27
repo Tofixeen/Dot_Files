@@ -437,7 +437,13 @@ end, { desc = "Toggle file tree" })
 -- ---- fzf-lua ---------------------------------------------------------------
 local fzf = require("fzf-lua")
 fzf.setup({})
-fzf.register_ui_select() -- vim.ui.select (code actions, etc.) goes through fzf
+-- vim.ui.select (code actions, etc.) goes through fzf; the run menu (F7) opens at the bottom
+fzf.register_ui_select(function(ui_opts)
+	if ui_opts.kind == "devtools" then
+		return { winopts = { height = 0.35, width = 1, row = 1, col = 0 } }
+	end
+	return {}
+end)
 
 map("n", "<leader>ff", fzf.files, { desc = "Find files" })
 map("n", "<leader>fg", fzf.live_grep, { desc = "Live grep" })
@@ -541,6 +547,7 @@ miniclue.setup({
 		miniclue.gen_clues.windows(),
 		miniclue.gen_clues.z(),
 		{ mode = "n", keys = "<Leader>b", desc = "+Buffers" },
+		{ mode = "n", keys = "<Leader>d", desc = "+Debug / diagnostics" },
 		{ mode = "n", keys = "<Leader>f", desc = "+Find" },
 		{ mode = "n", keys = "<Leader>g", desc = "+Goto (LSP)" },
 		{ mode = "n", keys = "<Leader>h", desc = "+Git hunks" },
@@ -596,6 +603,11 @@ local mason_tools = {
 	"delve",
 	"js-debug-adapter",
 	"netcoredbg",
+	"java-debug-adapter",
+	"bash-debug-adapter",
+	"local-lua-debugger-vscode",
+	"perl-debug-adapter",
+	"php-debug-adapter",
 }
 
 vim.api.nvim_create_user_command("ToolsInstall", function()
@@ -798,6 +810,17 @@ do
 	})
 end
 
+-- The Java debugger is a plug-in of the Java language server
+vim.lsp.config("jdtls", {
+	init_options = {
+		bundles = vim.fn.glob(
+			vim.fn.stdpath("data") .. "/mason/share/java-debug-adapter/com.microsoft.java.debug.plugin-*.jar",
+			false,
+			true
+		),
+	},
+})
+
 vim.lsp.enable({
 	-- Core language servers already used by this configuration.
 	"lua_ls",
@@ -835,7 +858,8 @@ vim.api.nvim_create_autocmd("TermClose", {
 	desc = "Close terminal buffer when the shell exits cleanly",
 	callback = function(args)
 		-- DevTools keeps completed run output visible in its bottom terminal.
-		if vim.b[args.buf].devtools_terminal then
+		-- The debugger's terminal ("dap-type") stays for the same reason.
+		if vim.b[args.buf].devtools_terminal or vim.b[args.buf]["dap-type"] then
 			return
 		end
 		if vim.v.event.status == 0 then

@@ -155,7 +155,7 @@ ShellRoot {
         function cc(): void { if (root.ccOpen) root.ccOpen = false; else root.after(() => root.ccOpen = true) }
         function widgets(): void { if (root.widgetsOpen) root.widgetsOpen = false; else root.after(() => root.widgetsOpen = true) }
         function apps(): void { if (root.appsOpen) root.appsOpen = false; else root.after(() => root.appsOpen = true) }
-        function peek(name: string): void { dock.peekAt(name) }
+        function peek(name: string): void { (docks.find(d => d.screen && d.screen.name === outName) ?? dock).peekAt(name) }
         function wifi(ssid: string): void { const n = wifiNet.nets.find(x => x.ssid === ssid); if (n) wifiNet.join(n) }
         function spotlight(mode: string): void {
             if (mode === "apps") { if (root.appsOpen) root.appsOpen = false; else root.spotlight(mode); return }
@@ -169,7 +169,13 @@ ShellRoot {
         model: Quickshell.screens
         Bar { required property var modelData; screen: modelData; shell: root }
     }
-    Dock { id: dock; shell: root }   // on the active screen
+    Dock { id: dock; shell: root }   // on the active screen; with hiding off it stays, and the other screens get their own
+    Variants {
+        id: moreDocks
+        model: dock.hiding || !dock.display ? [] : Quickshell.screens.filter(d => d !== dock.display && d.name !== "" && d.width > 0)
+        Dock { required property var modelData; fixed: modelData; shell: root }
+    }
+    readonly property var docks: [dock].concat(moreDocks.instances)
     Notifications { id: notes; s: root }
     AuthDialog { id: auth; screen: root.screenNow }
     PowerDialog { id: powerAsk; screen: root.screenNow; shell: root }

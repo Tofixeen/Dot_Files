@@ -3,6 +3,8 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Pam
+import Quickshell.Services.Mpris
+import Quickshell.Services.UPower
 
 // Lock screen in the macOS style: wallpaper, large clock, battery, password.
 // Started by scripts/lock.sh, which waits for "LOCKED" and starts swaylock if this program ends without
@@ -14,8 +16,12 @@ ShellRoot {
     property string note: ""
     property bool busy: false
     property int fails: 0
-    property string batt: ""
-    property bool charging: false
+    readonly property bool login: false // the login screen uses the same Face.qml
+    // from upower, which tells about changes by itself: no program has to run every minute
+    readonly property string batt: UPower.displayDevice?.isLaptopBattery ? Math.round(UPower.displayDevice.percentage * 100) + "" : ""
+    readonly property bool charging: !UPower.onBattery
+    readonly property var player: Mpris.players.values.find(p => p.isPlaying) ?? Mpris.players.values.find(p => p.trackTitle) ?? null
+    property string news: ""            // "2 new notifications · Discord"
     property string layout: "us"
     property bool online: true
     property string fullName: Quickshell.env("USER") || ""
@@ -26,19 +32,32 @@ ShellRoot {
     function ask() { asked = true; rest.restart() }
     Timer { id: rest; interval: 15000; onTriggered: if (root.text === "" && !root.busy) root.asked = false; else restart() }
     function nextLayout() { Quickshell.execDetached(["pkill", "-USR1", "-x", "dwl"]) }
-    function refresh() { clock.enabled = false; clock.enabled = true; bat.running = true }   // after sleep the minute timer is late
+    function refresh() { clock.enabled = false; clock.enabled = true; net.reload() }   // after sleep the minute timer is late
 
     // Nobody needs a lit lock screen: off after a minute, back with the first key or movement.
     IdleMonitor {
         timeout: 60; respectInhibitors: false
         onIsIdleChanged: {
-            if (isIdle) { root.text = ""; root.asked = false }
-            else { root.woke = true; wokeT.restart(); root.refresh() }
-            Quickshell.execDetached([root.home + "/.local/bin/screen-power", isIdle ? "off" : "on"]);
+            if (isIdle) root.dark(); else root.wake();
         }
     }
+    // Screen off (idle, or Esc in the empty field) and on again. wake() is true when it was off.
+    property bool isDark: false
+    property real since: 0
+    function dark() {
+        if (isDark || woke) return;
+        isDark = true; since = Date.now(); text = ""; asked = false;
+        Quickshell.execDetached([home + "/.local/bin/screen-power", "off"]);
+    }
+    function wake(): bool {
+        if (!isDark || Date.now() - since < 400) return false;   // the hand is still moving
+        isDark = false; woke = true; wokeT.restart(); refresh();
+        Quickshell.execDetached([home + "/.local/bin/screen-power", "on"]);
+        return true;
+    }
+    function power(what) { if (what === "suspend") Quickshell.execDetached(["systemctl", "suspend"]) }   // locked: nothing else
     Timer { id: wokeT; interval: 300; onTriggered: root.woke = false }
-    IpcHandler { target: "lock"; function refresh(): void { root.refresh() } }   // called by swayidle after sleep
+    IpcHandler { target: "lock"; function refresh(): void { root.isDark = false; root.refresh() } }   // called by swayidle after sleep, the screen is on
 
     function enter() {
         if (busy || text === "") return;
@@ -68,10 +87,22 @@ ShellRoot {
     FileView { id: wallF; path: root.home + "/.cache/current_wallpaper"; blockLoading: true }
     FileView { path: root.home + "/.cache/current_kb_layout"; watchChanges: true; printErrors: false
         onFileChanged: reload(); onLoaded: root.layout = text().trim() || "us" }
-    Process {   // both batteries together
-        id: bat; running: true
-        command: ["sh", "-c", "cat /sys/class/power_supply/BAT*/energy_now | paste -sd+ | bc; cat /sys/class/power_supply/BAT*/energy_full | paste -sd+ | bc; cat /sys/class/power_supply/AC/online; cat /sys/class/net/wl*/operstate; getent passwd \"$USER\" | cut -d: -f5 | cut -d, -f1"]
-        stdout: StdioCollector { onStreamFinished: { const l = text.trim().split("\n"); if (+l[1] > 0) root.batt = Math.min(100, Math.round(l[0] / l[1] * 100)) + ""; root.charging = l[2] === "1"; root.online = l[3] === "up"; if (l[4]) root.fullName = l[4] } }
+    FileView { id: net; path: "/sys/class/net/wlan0/operstate"; printErrors: false; onLoaded: root.online = text().trim() === "up" }
+    onNowChanged: net.reload()          // once a minute, together with the clock
+    Process { running: true; command: ["sh", "-c", "getent passwd \"$USER\" | cut -d: -f5 | cut -d, -f1"]
+        stdout: StdioCollector { onStreamFinished: if (text.trim()) root.fullName = text.trim() } }
+    // The bar keeps the list of open notifications here; only those that came after locking count
+    property var before: null
+    FileView {
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/macbar-notes.json"; watchChanges: true; printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            let l = []; try { l = JSON.parse(text()) } catch (e) { return }
+            if (!root.before) root.before = l.map(n => n[0]);
+            const fresh = l.filter(n => !root.before.includes(n[0]));
+            const apps = [...new Set(fresh.map(n => n[1]).filter(a => a))].slice(-3).join(", ");
+            root.news = !fresh.length ? "" : fresh.length + (fresh.length > 1 ? " new notifications" : " new notification") + (apps ? " \u00b7 " + apps : "");
+        }
+        onLoadFailed: root.before = []
     }
-    onNowChanged: bat.running = true    // once a minute, together with the clock
 }

@@ -39,9 +39,11 @@ jq 'with_entries(select(.key | test("connection"; "i") | not))' "$C/Code - OSS/U
 cp1 ".config/Code - OSS/User/keybindings.json"
 
 # launchers written by hand
-for f in userapp-Floorp-0HG6T3 cambridge matlab nvim opentabletdriver r xgps xgpsspeed zathura; do cp1 ".local/share/applications/$f.desktop"; done
+for f in userapp-Floorp-0HG6T3 cambridge matlab nvim opentabletdriver r xgps xgpsspeed zathura org.gnome.Calculator; do cp1 ".local/share/applications/$f.desktop"; done
 # own browser extension (Floorp, Falkon)
 dir notaty --exclude=node_modules --exclude=.git
+# commands Neovim uses to build and run each language (not the built programs)
+dir dev/runner --exclude=/programs
 
 # sources with local changes; the upstream .gitignore goes too, it would hide config.h
 for s in dwl st dwl-cyclelayout; do
@@ -51,6 +53,7 @@ done
 
 # scripts; compiled programs are built by install.sh
 for d in session look menus bar bluetooth multimedia apps dev; do dir ".local/bin/$d"; done
+rsync -a "$HOME/.local/bin/undo/" "$R/undo/"
 dir .local/bin/status --exclude={battery_status,cpu_usage,gpu_usage,ram_usage,rec_procs}
 find "$D/.local/bin" -maxdepth 1 \( -type l -o -type f \) -delete
 for p in "$HOME"/.local/bin/*; do
@@ -61,6 +64,9 @@ done
 dir .local/share/yt-fps
 # recipe of the pavucontrol build that does not crash when it is closed (until the fix is in a release)
 dir .local/share/pavucontrol-fix
+# Calculator key layout, and the recipe of the Notes app (Folio with a patch; build it with makepkg -si)
+dir .local/share/mac-calculator
+dir .local/share/folio-macnotes --include=PKGBUILD --include=macnotes.patch --exclude="*"
 
 # Floorp look (the profile itself stays out)
 for p in "$HOME"/.floorp/*.dev-edition; do
@@ -130,7 +136,7 @@ P=$R/packages; mkdir -p "$P"; export LC_ALL=C
 # the last ones: several packages could fill the same need, name the one used here
 { pacman -Qqen; pacman -Qqdttn; echo noto-fonts-emoji   # here it is a file in ~/.local/share/fonts
 	pacman -Qq intel-compute-runtime zlib-ng-compat lib32-zlib-ng-compat vulkan-intel lib32-vulkan-intel jdk-openjdk nodejs-lts-krypton qt6-multimedia-ffmpeg 2>/dev/null || true; } | sort -u >"$P/pacman.txt"
-{ pacman -Qqem; pacman -Qqdttm || true; } | sort -u >"$P/aur.txt"
+{ pacman -Qqem; pacman -Qqdttm || true; } | grep -vx folio-macnotes | sort -u >"$P/aur.txt"
 code --list-extensions 2>/dev/null | sort >"$P/code-extensions.txt" || true
 pipx list --short 2>/dev/null | cut -d' ' -f1 >"$P/pipx.txt" || true
 # services switched on or off by hand (state differs from the preset)

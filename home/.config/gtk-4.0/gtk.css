@@ -211,3 +211,63 @@ notebook > header { background-color: @th_bg; border-color: alpha(white, 0.08); 
 notebook > header > tabs > tab { border-radius: 8px; margin: 4px 2px; min-height: 26px; box-shadow: none; }
 notebook > header > tabs > tab:hover { background-color: @th_surface; }
 notebook > header > tabs > tab:checked { background-color: @th_raised; box-shadow: none; }
+
+/* --- mac-calculator: gnome-calculator as the Calculator of macOS. The layout of the
+ * keys is in ~/.local/share/mac-calculator, started by ~/.local/bin/calculator --- */
+window.mac-calc { background-color: alpha(@th_bg, 0.80); }
+.mac-calc headerbar, .mac-calc .top-bar { background: none; border-bottom: none; box-shadow: none; min-height: 38px; }
+.mac-calc .display-container { background: none; box-shadow: none; border: none; margin: 0 18px; }
+.mac-calc .history-view { background: none; border: none; min-height: 46px; }
+.mac-calc .history-entry { border: none; font-size: 1.05em; color: alpha(@th_fg, 0.55); padding: 3px; }
+.mac-calc .history-entry .answer-label { font-weight: 500; }
+.mac-calc mathdisplay .sourceview { font-size: 30px; font-weight: 300; }
+.mac-calc .math-buttons grid.buttons { min-width: 0; min-height: 0; }
+.mac-calc .math-buttons grid button { border-radius: 99px; min-width: 22px; min-height: 40px; padding: 2px; box-shadow: none; font-weight: 500; }
+.mac-calc .math-buttons grid button.mac-num, .mac-calc .math-buttons grid button.mac-fn, .mac-calc .math-buttons grid button.mac-op,
+.mac-calc .math-buttons grid menubutton.mac-num > button { min-width: 46px; min-height: 61px; }
+.mac-calc widget.math-buttons { margin: 8px 24px 24px 24px; }
+.mac-calc .bit-panel { background: none; border: none; box-shadow: none; }
+.mac-calc .math-buttons .bit-toggle-button { min-width: 12px; font-size: 1em; }
+.mac-calc .math-buttons .bit-toggle-separator { margin-right: 4px; }
+.mac-calc .math-buttons grid.buttons, .mac-calc .math-buttons grid.buttons > grid { border-spacing: 6px; }
+.mac-calc widget.math-buttons grid.buttons { border-spacing: 10px; }
+.math-buttons .mac-num, .math-buttons menubutton.mac-num > button { background-color: alpha(white, 0.13); }
+.math-buttons .mac-num:hover, .math-buttons menubutton.mac-num > button:hover { background-color: alpha(white, 0.19); }
+.math-buttons .mac-fn { background-color: alpha(white, 0.26); }
+.math-buttons .mac-fn:hover { background-color: alpha(white, 0.32); }
+.math-buttons menubutton.mac-num { background: none; }
+.mac-calc .math-buttons .mac-num, .mac-calc .math-buttons .mac-fn { font-size: 21px; }
+.math-buttons .mac-op, .math-buttons .operator-button, .math-buttons button.suggested-action { background-color: #ff9f0a; color: white; }
+.math-buttons .mac-op:hover, .math-buttons .operator-button:hover, .math-buttons button.suggested-action:hover { background-color: #ffb340; }
+.mac-calc .math-buttons .mac-op { font-size: 27px; }
+.math-buttons button:active, .math-buttons button.keyboard-activating { filter: brightness(1.35); }
+.math-buttons menubutton.mac-num arrow { min-width: 0; min-height: 0; -gtk-icon-size: 0; }
+
+/* --- mac-notes: Folio as Notes of macOS, its own package folio-macnotes --- */
+.mac-notes { --accent-bg-color: #d9a514; --accent-color: #f5c211; }
+.mac-notes .notebooks-bar { background: none; color: @th_fg; }
+.mac-notes .notebooks-bar headerbar, .mac-notes .notebook-sidebar headerbar, .mac-notes .text-area headerbar, .mac-notes .notebooks-bar headerbar.overlaid { background: none; border: none; box-shadow: none; }
+.mac-notes .notebooks-bar.paned listview, .mac-notes .notebook-sidebar listview { background: none; }
+.mac-notes .notebooks-bar.paned listview row, .mac-notes .notebooks-bar.paned .all-button, .mac-notes .notebooks-bar.paned .trash-button { border-radius: 7px; min-height: 30px; padding: 0 8px; margin: 1px 10px; color: @th_fg; box-shadow: none; }
+.mac-notes .notebooks-bar.paned listview row > box { padding: 0; margin: 0; }
+.mac-notes .notebooks-bar.paned image { color: #f5c211; margin: 0 8px 0 0; }
+.mac-notes .notebooks-bar.paned listview row:selected, .mac-notes .notebooks-bar.paned listview row:selected:hover, .mac-notes .notebooks-bar.paned .all-button:checked, .mac-notes .notebooks-bar.paned .trash-button:checked { background-color: alpha(white, 0.13); color: @th_fg; }
+.mac-notes .folder-count { color: alpha(@th_fg, 0.45); font-size: 0.92em; }
+.mac-notes .notebook-sidebar { background-color: @th_bg; border-left: 1px solid alpha(black, 0.5); border-right: 1px solid alpha(black, 0.5); }
+.mac-notes .notebook-sidebar listview row, .mac-notes .notebook-sidebar listview row:selected, .mac-notes .notebook-sidebar listview row:hover { background: none; color: @th_fg; padding: 0; }
+.mac-notes .group-head { font-weight: 700; font-size: 0.95em; color: alpha(@th_fg, 0.62); margin: 12px 18px 5px 18px; }
+.mac-notes .notebook-sidebar listview row .note-card { padding: 8px 12px 9px 14px; margin: 0 8px 2px 8px; border-radius: 8px; outline: none; }
+.mac-notes .notebook-sidebar listview row:selected .note-card { background-color: #c08f12; color: white; }
+.mac-notes .note-date { font-size: 0.92em; }
+.mac-notes .note-preview, .mac-notes .note-folder { font-size: 0.92em; color: alpha(currentColor, 0.62); }
+.mac-notes .text-area, .mac-notes .markdown-view, .mac-notes .markdown-view text { background-color: @th_bg; }
+.mac-notes .note-when label { font-weight: 400; font-size: 0.88em; color: alpha(@th_fg, 0.50); }
+.mac-notes headerbar button { background: none; box-shadow: none; }
+.mac-notes headerbar button:hover, .mac-notes headerbar button:checked { background-color: alpha(white, 0.10); }
+.mac-notes headerbar button.suggested-action { background-color: #d9a514; }
+.mac-notes .sidebar-pane { margin: 0; border: none; border-radius: 0; background-color: transparent; }
+.mac-notes headerbar button.toggle:checked { background: none; }
+.mac-notes .note-folder image { color: inherit; margin: 0; }
+.mac-notes .all-button:disabled, .mac-notes .trash-button:disabled, .mac-notes .all-button:disabled *, .mac-notes .trash-button:disabled * { opacity: 1; filter: none; }
+.mac-notes button.suggested-action, .mac-notes button.suggested-action:hover { background-color: #d9a514; color: white; }
+.mac-notes selection { background-color: #a87d10; color: white; }

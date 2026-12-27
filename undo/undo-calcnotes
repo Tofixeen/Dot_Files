@@ -1,0 +1,16 @@
+#!/bin/sh
+# Undo of 2026-12-27: Calculator and Notes in the Dock, floating calculators (Super+=, CASIO, Qalculate).
+# Your notes in ~/Documents/Notes stay. Run it before undo-twodocks and undo-macapps. Log out and in again to finish.
+set -e
+B="$HOME/.local/share/config-history/calcnotes-pre"; D="$HOME/.config/src/dwl"; I="$HOME/.local/share/icons/WhiteSur/apps/scalable"
+for f in gtk4.css config.h config.def.h dwl.bin appmenus.js dock.json; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cat "$B/gtk4.css" > "$HOME/.config/gtk-4.0/gtk.css"
+cp "$B/config.h" "$B/config.def.h" "$D/"
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+s=$(jq -c '.pins -= ["com.toolstack.Folio","org.gnome.Calculator"]' "$HOME/.local/state/macbar/dock.json") && printf %s "$s" > "$HOME/.local/state/macbar/dock.json"
+cp "$B/appmenus.js" "$HOME/.config/quickshell/macbar/appmenus.js"
+ln -sfn calc.svg "$I/org.gnome.Calculator.svg"; ln -sfn folio.svg "$I/com.toolstack.Folio.svg"
+rm -f "$HOME/.local/bin/calculator" "$HOME/.local/bin/apps/calculator" "$HOME/.local/share/applications/org.gnome.Calculator.desktop"
+rm -rf "$HOME/.local/share/mac-calculator" "$HOME/.local/share/folio-macnotes"
+doas pacman -Rs folio-macnotes gnome-calculator
+echo "Done. Log out and in again to finish."

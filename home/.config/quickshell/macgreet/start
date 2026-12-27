@@ -1,0 +1,18 @@
+#!/bin/sh
+# The login screen. greetd runs this as the user "greeter" on tty1.
+# If the graphical one fails, a plain text login takes its place on the same tty.
+here=/etc/greetd/macgreet
+ok=${XDG_RUNTIME_DIR:-/tmp}/macgreet.ok
+session="/usr/bin/zsh -l"            # ~/.config/zsh/.zprofile starts the desktop on tty1
+
+export XDG_CACHE_HOME=/var/cache/macgreet HOME=/var/cache/macgreet
+export QT_QPA_PLATFORM=wayland LANG=C.UTF-8
+export FONTCONFIG_FILE=$here/fonts.conf   # the font of the desktop lies in a home folder, unreadable here
+export XCURSOR_PATH=$here/icons:/usr/share/icons XCURSOR_THEME=macos-sequoia XCURSOR_SIZE=24
+export XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_OPTIONS=caps:escape
+export MACGREET_SESSION="$session"
+
+trap 'exit 0' TERM                   # shutting down
+rm -f "$ok"
+cage -s -d -- qs --no-color -p "$here" >"${ok%.ok}.log" 2>&1     # -s: Ctrl+Alt+F2 still works
+[ -e "$ok" ] || exec agreety --cmd "$session"

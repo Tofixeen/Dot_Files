@@ -1,0 +1,13 @@
+#!/bin/sh
+# Undo of 2026-12-27: Neovim F5/F6/F7 run and debug menu for all languages.
+# Puts back the Neovim files from before; the new ones go to config-history/nvim.ide.
+set -e
+H="$HOME/.local/share/config-history"; N="$HOME/.config/nvim"
+[ -d "$H/nvim.pre-ide" ] || { echo "No backup found"; exit 1; }
+[ -d "$N/lua/devtools" ] || { echo "Already undone"; exit 0; }
+[ -e "$H/nvim.ide" ] && { echo "$H/nvim.ide is in the way"; exit 1; }
+cp -a "$N" "$H/nvim.ide"
+cp -a "$H/nvim.pre-ide/init.lua" "$N/init.lua"
+cp -a "$H/nvim.pre-ide/lua/devtools.lua" "$N/lua/devtools.lua"
+rm -r "$N/lua/devtools"
+echo "Done. Restart Neovim. (Debuggers stay installed: :Mason, ~/.local/share/jdtls, gem 'debug'. Build files: ~/dev/runner)"

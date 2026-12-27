@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
 
@@ -17,6 +18,9 @@ Scope {
         for (const n of all.slice().reverse()) { const k = n.appName || "?"; if (at[k] === undefined) { at[k] = g.length; g.push({ app: k, list: [] }) } g[at[k]].list.push(n) }
         return g;
     }
+    // for the lock screen: which are open (number and program, not the text); in memory only
+    onAllChanged: notes.setText(JSON.stringify(all.map(n => [n.id, n.appName || ""])))
+    FileView { id: notes; path: Quickshell.env("XDG_RUNTIME_DIR") + "/macbar-notes.json"; preload: false; printErrors: false }
     Connections { target: ns.s; function onWidgetsOpenChanged() { if (ns.s.widgetsOpen) ns.popups = [] } }   // they are in the panel now
     function hide(n) { popups = popups.filter(p => p && p !== n) }
     function close(n) { hide(n); n.dismiss() }

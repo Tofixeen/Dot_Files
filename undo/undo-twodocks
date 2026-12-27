@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-26: a Dock on every screen when hiding is off, and no stop of the pointer between the screens.
+# Run it before undo-monswitch and undo-edgehold. The Dock changes at once; log out and in again for the pointer.
+set -e
+B="$HOME/.local/share/config-history/twodocks-pre"; Q="$HOME/.config/quickshell/macbar"; D="$HOME/.config/src/dwl"
+for f in Dock.qml shell.qml dwl.c space.h genie.h config.h config.def.h dwl.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+for f in dwl.c space.h genie.h config.h config.def.h; do cat "$B/$f" > "$D/$f"; done
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+cp "$B/shell.qml" "$B/Dock.qml" "$Q/"
+echo "Done. Log out and in again to finish."

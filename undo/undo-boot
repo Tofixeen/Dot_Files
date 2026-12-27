@@ -1,0 +1,13 @@
+#!/bin/sh
+# Undo of 2026-12-27: quiet, fast Limine and the skipped journal catalogue. Only the header of limine.conf
+# goes back; the kernel and snapshot entries stay as they are now.
+set -e
+old=$HOME/.local/share/config-history/login-pre/limine.conf
+[ -s "$old" ] || { echo "Backup missing: $old. Nothing was changed."; exit 1; }
+new=$(mktemp); trap 'rm -f "$new"' EXIT
+sed '/^\//,$d' "$old" >"$new"
+doas sed -n '/^\//,$p' /boot/limine.conf >>"$new"
+grep -q '^ *path:' "$new" || { echo "No entries found. Nothing was changed."; exit 1; }
+doas cp "$new" /boot/limine.conf.new && doas mv /boot/limine.conf.new /boot/limine.conf
+doas systemctl unmask systemd-journal-catalog-update.service
+echo "Done, from the next start."

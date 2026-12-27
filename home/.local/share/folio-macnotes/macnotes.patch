@@ -1,0 +1,1417 @@
+diff --git a/data/app.desktop.in b/data/app.desktop.in
+index ffd2ca5..789a12b 100644
+--- a/data/app.desktop.in
++++ b/data/app.desktop.in
+@@ -5,7 +5,7 @@ Exec=@bindir@/@app_id@
+ DBusActivatable=true
+ StartupWMClass=@app_id@
+ 
+-Name=Folio
++Name=Notes
+ GenericName=Notes Manager
+ Comment=Take notes
+ 
+@@ -22,7 +22,7 @@ Name=New Note
+ Exec=@bindir@/@app_id@ --new-note
+ 
+ [Desktop Action new-notebook]
+-Name=New Notebook
++Name=New Folder
+ Exec=@bindir@/@app_id@ --new-notebook
+ 
+ [Desktop Action markdown-cheatsheet]
+diff --git a/data/app.gschema.xml b/data/app.gschema.xml
+index 9c17b5c..61b7661 100644
+--- a/data/app.gschema.xml
++++ b/data/app.gschema.xml
+@@ -22,27 +22,27 @@
+       <description>Makes the dark theme pitch black</description>
+     </key>
+     <key name="toolbar-enabled" type="b">
+-      <default>true</default>
++      <default>false</default>
+       <summary>Enable Toolbar</summary>
+       <description>Displays the formatting toolbar at the bottom of the note</description>
+     </key>
+     <key name="cheatsheet-enabled" type="b">
+-      <default>true</default>
++      <default>false</default>
+       <summary>Enable Cheatsheet</summary>
+       <description>Adds a button to the markdown reference sheet on the right of the formatting toolbar</description>
+     </key>
+     <key name="enable-3-pane" type="b">
+-      <default>false</default>
++      <default>true</default>
+       <summary>3-Pane Layout</summary>
+       <description>Expands the notebook list to include the notebook name</description>
+     </key>
+     <key name="notes-dir" type="s">
+-      <default>'~/.var/app/com.toolstack.Folio/data'</default>
++      <default>'~/Documents/Notes'</default>
+       <summary>Notes Storage Location</summary>
+       <description>Where the notebooks are stored (requires app restart)</description>
+     </key>
+     <key name="trash-dir" type="s">
+-      <default>'~/.var/app/com.toolstack.Folio/data'</default>
++      <default>'~/Documents/Notes'</default>
+       <summary>Trash Storage Location</summary>
+       <description>Where the trash folder is located (requires app restart)</description>
+     </key>
+@@ -52,12 +52,12 @@
+       <description>Displays line numbers at the left of the note</description>
+     </key>
+     <key name="show-all-notes" type="b">
+-      <default>false</default>
++      <default>true</default>
+       <summary>Show all notes</summary>
+       <description>Displays the "All Notes" notebook at the top of the notebook list</description>
+     </key>
+     <key name="enable-autosave" type="b">
+-      <default>false</default>
++      <default>true</default>
+       <summary>Enable autosave</summary>
+       <description>Automatically saves the current note every 30 seconds if the contents have changed (requires app restart)</description>
+     </key>
+@@ -102,7 +102,7 @@
+       <description>DEPRECATED: use long-note-names-handling instead</description>
+     </key>
+     <key name="long-note-names-handling" type="i">
+-      <default>-1</default>
++      <default>0</default>
+       <summary>Long note name handling</summary>
+       <description>Truncate, multi-line, or expand the note list column to the width of longest note name</description>
+     </key>
+@@ -126,10 +126,10 @@
+   </schema>
+   <schema id="com.toolstack.Folio.WindowState" path="/com/toolstack/Folio/WindowState/">
+     <key name="width" type="i">
+-      <default>720</default>
++      <default>1000</default>
+     </key>
+     <key name="height" type="i">
+-      <default>512</default>
++      <default>640</default>
+     </key>
+     <key name="maximized" type="b">
+       <default>false</default>
+diff --git a/lib/note.vala b/lib/note.vala
+index cb8b3bb..eacebd7 100644
+--- a/lib/note.vala
++++ b/lib/note.vala
+@@ -77,6 +77,53 @@ public class Folio.Note : Object {
+ 		return "";
+ 	}
+ 
++	private static Regex? _auto_name = null;
++
++	// Made with "New Note" and not renamed yet: its first line becomes its name.
++	public bool is_auto_named {
++		get {
++			try {
++				if (_auto_name == null) _auto_name = new Regex ("^New Note( [0-9]+)?$");
++				return is_markdown && _auto_name.match (_name);
++			} catch (Error e) { return false; }
++		}
++	}
++
++	private static string plain (string line) {
++		var t = line.strip ();
++		try {
++			t = new Regex ("^(#{1,6}\\s+|>\\s*|[-*+]\\s+(\\[[ xX]\\]\\s*)?|[0-9]+[.)]\\s+)").replace (t, t.length, 0, "");
++			t = new Regex ("!?\\[([^\\]]*)\\]\\([^)]*\\)").replace (t, t.length, 0, "\\1");
++			t = new Regex ("\\*\\*|__|~~|==|`").replace (t, t.length, 0, "");
++		} catch (Error e) {}
++		return t.strip ();
++	}
++
++	// The first two lines with text in them, read from the start of the file.
++	public void peek (out string first, out string second) {
++		first = ""; second = "";
++		if (!is_markdown && !is_text) return;
++		try {
++			var stream = new DataInputStream (File.new_for_path (path).read ());
++			string? line = null;
++			for (int i = 0; i < 40 && second == "" && (line = stream.read_line ()) != null; i++) {
++				var t = plain (line.make_valid ());
++				if (t == "" || t == "---") continue;
++				if (t.char_count () > 160) t = t.substring (0, t.index_of_nth_char (160));
++				if (first == "") first = t; else second = t;
++			}
++		} catch (Error e) {}
++	}
++
++	public string title_from_text () {
++		string a, b;
++		peek (out a, out b);
++		a = a.replace ("/", "-").strip ();
++		while (a.has_prefix (".")) a = a.substring (1);
++		if (a.char_count () > 60) a = a.substring (0, a.index_of_nth_char (60)).strip ();
++		return a;
++	}
++
+ 	public bool validate_save () {
+ 		// Lets make sure the file hasn't changed on disk before saving it.
+ 		var file_handle = File.new_for_path (path);
+diff --git a/lib/provider.vala b/lib/provider.vala
+index b205c4c..2ab091b 100644
+--- a/lib/provider.vala
++++ b/lib/provider.vala
+@@ -20,6 +20,7 @@ public class Folio.Provider : Object, ListModel {
+ 			}
+ 			// notebook.unload ();
+ 		}
++		notes.sort ((a, b) => b.time_modified.compare (a.time_modified));
+ 		return notes;
+ 	}
+ 
+diff --git a/src/application.vala b/src/application.vala
+index ed5d205..893c87d 100644
+--- a/src/application.vala
++++ b/src/application.vala
+@@ -74,6 +74,7 @@ public class Folio.Application : Adw.Application {
+ 		set_accels_for_action ("win.insert-horizontal-rule", {"<primary>Return"});
+ 
+ 		set_accels_for_action ("win.toggle-sidebar", {"F9"});
++		set_accels_for_action ("win.toggle-check", {"<primary><shift>l"});
+ 		set_accels_for_action ("win.search-notes", {"<primary>f"});
+ 
+ 		set_accels_for_action ("win.save-note", {"<primary>s"});
+@@ -188,7 +189,7 @@ public class Folio.Application : Adw.Application {
+ 	private void on_about_action () {
+ 		var about = new Adw.AboutDialog ();
+ 		about.application_icon = Config.APP_ID;
+-		about.application_name = "Folio";
++		about.application_name = "Notes (Folio)";
+ 		about.developers = {"Greg Ross <greg@toolstack.com>", "Zagura"};
+ 		about.translator_credits = """
+ Albano Battistella
+@@ -276,6 +277,8 @@ Sunniva Løvstad
+ 
+ 	private void on_new_note () {
+ 		activate ();
++		if (window_model.notebook == null && window_model.notebook_provider.notebooks.size > 0)
++			window_model.select_notebook_at (0);
+ 		if (window_model.notebook != null) {
+ 			var buffer = window_model.current_buffer;
+ 			var sel_name = "";
+diff --git a/src/css/style.css b/src/css/style.css
+index c7e905f..717a7b8 100644
+--- a/src/css/style.css
++++ b/src/css/style.css
+@@ -260,7 +260,7 @@ headerbar.overlaid {
+   outline: none;
+ }
+ 
+-.notebook-sidebar listview row > .note-card {
++.notebook-sidebar listview row .note-card {
+   transition: background-color .2s, outline .1s, outline-offset .1s;
+   outline: 3px solid transparent;
+   outline-offset: 5px;
+@@ -269,22 +269,22 @@ headerbar.overlaid {
+   border-radius: 8px;
+ }
+ 
+-.notebook-sidebar listview row:hover:not(:selected):not(:active) > .note-card:not(.dragged) {
++.notebook-sidebar listview row:hover:not(:selected):not(:active) .note-card:not(.dragged) {
+   transition: background-color .1s, outline .1s, outline-offset .1s;
+   background-color: @hover_bg_color;
+ }
+ 
+-.notebook-sidebar listview row:active > .note-card:not(.dragged) {
++.notebook-sidebar listview row:active .note-card:not(.dragged) {
+   transition: background-color .4s, outline .1s, outline-offset .1s;
+   background-color: rgba(0, 0, 0, .12);
+ }
+ 
+-.notebook-sidebar listview row:selected > .note-card:not(.dragged) {
++.notebook-sidebar listview row:selected .note-card:not(.dragged) {
+   transition:  background-color 0, outline .1s, outline-offset .1s;
+   background-color: @selected_bg_color;
+ }
+ 
+-.notebook-sidebar listview row:focus-visible:not(:selected):not(:active):not(.dragged) > .note-card {
++.notebook-sidebar listview row:focus-visible:not(:selected):not(:active):not(.dragged) .note-card {
+   transition: background-color .2s, outline .2s, outline-offset .2s;
+   outline: 2px solid alpha(@accent_color, .5);
+   outline-offset: -1px;
+diff --git a/src/ui/edit_view/edit_view.vala b/src/ui/edit_view/edit_view.vala
+index 3fef232..dbb9584 100644
+--- a/src/ui/edit_view/edit_view.vala
++++ b/src/ui/edit_view/edit_view.vala
+@@ -260,6 +260,40 @@ public class Folio.EditView : Gtk.Box {
+ 			scale = new_scale;
+ 	}
+ 
++	public void focus_text () { markdown_view.grab_focus (); }
++
++	public void set_heading (int level) {
++		on_heading_i_changed (level);
++		markdown_view.grab_focus ();
++	}
++
++	// Turns the line of the cursor into an item to tick, then ticks and unticks it.
++	public void toggle_check () {
++		var b = markdown_view.buffer;
++		Gtk.TextIter a, e;
++		b.get_iter_at_mark (out a, b.get_insert ());
++		b.get_iter_at_line (out a, a.get_line ());
++		e = a;
++		if (!e.ends_line ()) e.forward_to_line_end ();
++		var line = b.get_text (a, e, true);
++		var text = line.chug ();
++		int cut = 0;
++		var put = "- [ ] ";
++		if (text.has_prefix ("- [ ]")) { cut = 5; put = "- [x]"; }
++		else if (text.has_prefix ("- [x]") || text.has_prefix ("- [X]")) { cut = 5; put = "- [ ]"; }
++		else if (text.has_prefix ("- ")) { cut = 2; }
++		b.begin_user_action ();
++		a.forward_chars (line.char_count () - text.char_count ());
++		if (cut > 0) {
++			e = a;
++			e.forward_chars (cut);
++			b.delete (ref a, ref e);
++		}
++		b.insert (ref a, put, -1);
++		b.end_user_action ();
++		markdown_view.grab_focus ();
++	}
++
+ 	public void on_dark_changed (bool dark) {
+ 		markdown_view.dark = dark;
+ 	}
+diff --git a/src/ui/popup/notebook_selection_popup/notebook_list_item.blp b/src/ui/popup/notebook_selection_popup/notebook_list_item.blp
+index e62b9f6..d7b6b14 100644
+--- a/src/ui/popup/notebook_selection_popup/notebook_list_item.blp
++++ b/src/ui/popup/notebook_selection_popup/notebook_list_item.blp
+@@ -5,10 +5,23 @@ template $FolioNotebookListItem : Box {
+   hexpand: true;
+   orientation: horizontal;
+ 
+-  $FolioNotebookPreview icon {}
++  $FolioNotebookPreview icon {
++    visible: false;
++  }
++
++  Image {
++    icon-name: "folder-symbolic";
++    styles ["folder-icon"]
++  }
+ 
+   Label label {
+     ellipsize: end;
+     halign: start;
++    hexpand: true;
++  }
++
++  Label count {
++    halign: end;
++    styles ["folder-count"]
+   }
+ }
+diff --git a/src/ui/popup/notebook_selection_popup/notebook_list_item.vala b/src/ui/popup/notebook_selection_popup/notebook_list_item.vala
+index 6e07629..b1bce3a 100644
+--- a/src/ui/popup/notebook_selection_popup/notebook_list_item.vala
++++ b/src/ui/popup/notebook_selection_popup/notebook_list_item.vala
+@@ -8,10 +8,20 @@ public class Folio.NotebookListItem : Gtk.Box {
+ 	[GtkChild]
+ 	unowned Gtk.Label label;
+ 
++	[GtkChild]
++	unowned Gtk.Label count;
++
++	private ulong counting = 0;
++
++	private void recount () { count.label = _notebook.get_n_items ().to_string (); }
++
+ 	public Notebook notebook {
+ 		get { return _notebook; }
+ 		set {
++			if (_notebook != null && counting != 0) _notebook.disconnect (counting);
+ 			this._notebook = value;
++			counting = value.items_changed.connect (recount);
++			recount ();
+ 			label.label = value.name;
+ 			icon.notebook_info = value.info;
+ 
+diff --git a/src/ui/popup/shortcut_window.blp b/src/ui/popup/shortcut_window.blp
+index 14a68b3..c3377d0 100644
+--- a/src/ui/popup/shortcut_window.blp
++++ b/src/ui/popup/shortcut_window.blp
+@@ -31,15 +31,15 @@ ShortcutsWindow help_overlay {
+ 
+     ShortcutsGroup {
+ 
+-      title: _("Notebook");
++      title: _("Folder");
+ 
+       ShortcutsShortcut {
+-        title: _("New Notebook");
++        title: _("New Folder");
+         action-name: "app.new-notebook";
+       }
+ 
+       ShortcutsShortcut {
+-        title: _("Edit Notebook");
++        title: _("Edit Folder");
+         action-name: "app.edit-notebook";
+       }
+     }
+diff --git a/src/ui/preferences/preferences.blp b/src/ui/preferences/preferences.blp
+index 57b6123..9ec8b07 100644
+--- a/src/ui/preferences/preferences.blp
++++ b/src/ui/preferences/preferences.blp
+@@ -110,7 +110,7 @@ template $FolioPreferencesWindow : Adw.PreferencesDialog {
+       Adw.ActionRow {
+ 
+         title: _("Show all notes");
+-        subtitle: _("Displays the \"All Notes\" notebook at the top of the notebook list");
++        subtitle: _("Displays the \"All Notes\" folder at the top of the folder list");
+         icon-name: "view-list-symbolic";
+         activatable-widget: show_all_notes;
+ 
+@@ -150,8 +150,8 @@ template $FolioPreferencesWindow : Adw.PreferencesDialog {
+     Adw.PreferencesGroup {
+       Adw.ActionRow {
+ 
+-        title: _("Expanded Notebook List");
+-        subtitle: _("Expands the notebook list to include the notebook name");
++        title: _("Expanded Folder List");
++        subtitle: _("Expands the folder list to include the folder name");
+         icon-name: "sidebar-show-symbolic";
+         activatable-widget: enable_3_pane;
+ 
+@@ -161,8 +161,8 @@ template $FolioPreferencesWindow : Adw.PreferencesDialog {
+       }
+       Adw.ActionRow {
+ 
+-        title: _("Allow Long Notebook Names");
+-        subtitle: _("The notebook column will expand to the width of the longest notebook name (requires notebook selection change to take effect).");
++        title: _("Allow Long Folder Names");
++        subtitle: _("The folder column will expand to the width of the longest folder name (requires folder selection change to take effect).");
+         icon-name: "icon-code-symbolic";
+         activatable-widget: long_notebook_names;
+ 
+@@ -173,7 +173,7 @@ template $FolioPreferencesWindow : Adw.PreferencesDialog {
+       Adw.ComboRow long_note_names {
+ 
+         title: _("Long Note Names Handling");
+-        subtitle: _("Truncate, multi-line, or expand the note list column to the width of longest note name (requires notebook selection change to take effect).");
++        subtitle: _("Truncate, multi-line, or expand the note list column to the width of longest note name (requires folder selection change to take effect).");
+         icon-name: "icon-code-symbolic";
+       }
+       Adw.ActionRow {
+@@ -195,7 +195,7 @@ template $FolioPreferencesWindow : Adw.PreferencesDialog {
+       }
+       Adw.ComboRow notebook_sort_order {
+ 
+-        title: _("Sort Order For Notebooks");
++        title: _("Sort Order For Folders");
+         icon-name: "view-sort-descending-symbolic";
+       }
+       Adw.ComboRow note_sort_order {
+@@ -242,7 +242,7 @@ template $FolioPreferencesWindow : Adw.PreferencesDialog {
+       Adw.ActionRow {
+ 
+         title: _("Notes Storage Location");
+-        subtitle: _("Where the notebooks are stored (requires app restart)");
++        subtitle: _("Where the folders are stored (requires app restart)");
+         icon-name: "folder-symbolic";
+         activatable-widget: notes_dir_button;
+ 
+diff --git a/src/ui/strings.vala b/src/ui/strings.vala
+index 6d07be9..0b20e92 100644
+--- a/src/ui/strings.vala
++++ b/src/ui/strings.vala
+@@ -1,26 +1,26 @@
+ 
+ public class Folio.Strings {
+-	public static string APP_NAME { get { return _("Folio"); } }
+-	public static string TRASH { get { return _("Trash"); } }
++	public static string APP_NAME { get { return _("Notes"); } }
++	public static string TRASH { get { return _("Recently Deleted"); } }
+ 	public static string X_NOTES { get { return _("%d Notes"); } }
+ 	public static string EMPTY_TRASH_CONFIRMATION { get { return _("Are you sure you want to delete everything in the trash?"); } }
+ 	public abstract const string EMPTY_TRASH = _("Empty Trash");
+ 	public abstract const string NEW_NOTE = _("New Note");
+-	public abstract const string CREATE_NOTEBOOK_BEFORE_CREATING_NOTE = _("Create/choose a notebook before creating a note");
++	public abstract const string CREATE_NOTEBOOK_BEFORE_CREATING_NOTE = _("Create/choose a folder before creating a note");
+ 	public abstract const string SELECT_NOTE_TO_EDIT = _("Please, select a note to edit");
+ 	public abstract const string SELECT_NOTE_TO_DELETE = _("Please, select a note to delete");
+ 	public abstract const string EXPORT_NOTE = _("Export Note");
+ 	public abstract const string EXPORT = _("Export");
+-	public abstract const string NEW_NOTEBOOK = _("New Notebook");
++	public abstract const string NEW_NOTEBOOK = _("New Folder");
+ 	public abstract const string RENAME_NOTE = _("Rename Note");
+-	public abstract const string MOVE_TO_NOTEBOOK = _("Move to Notebook");
++	public abstract const string MOVE_TO_NOTEBOOK = _("Move to Folder");
+ 	public abstract const string MOVE = _("Move");
+-	public abstract const string NOTE_X_ALREADY_EXISTS_IN_X = _("Note “%s” already exists in notebook “%s”");
++	public abstract const string NOTE_X_ALREADY_EXISTS_IN_X = _("Note “%s” already exists in folder “%s”");
+ 	public abstract const string DELETE_NOTE_CONFIRMATION = _("Are you sure you want to delete the note “%s”?");
+ 	public abstract const string DELETE_NOTE = _("Delete Note");
+-	public abstract const string DELETE_NOTEBOOK_CONFIRMATION = _("Are you sure you want to delete the notebook “%s”?");
+-	public abstract const string DELETE_NOTEBOOK = _("Delete Notebook");
+-	public abstract const string EDIT_NOTEBOOK = _("Edit Notebook");
++	public abstract const string DELETE_NOTEBOOK_CONFIRMATION = _("Are you sure you want to delete the folder “%s”?");
++	public abstract const string DELETE_NOTEBOOK = _("Delete Folder");
++	public abstract const string EDIT_NOTEBOOK = _("Edit Folder");
+ 	public abstract const string NOTE_NAME_SHOULDNT_CONTAIN_RESERVED_CHAR = _("Note names cannot contain a “/”");
+ 	public abstract const string NOTE_NAME_SHOULDNT_BE_BLANK = _("Note names cannot be blank");
+ 	public abstract const string NOTE_X_ALREADY_EXISTS = _("Note “%s” already exists");
+@@ -30,35 +30,35 @@ public class Folio.Strings {
+ 	public abstract const string COULDNT_RESTORE_NOTE = _("Could not restore note");
+ 	public abstract const string SAVED_X_TO_X = _("Saved “%s” to “%s”");
+ 	public abstract const string UNKNOWN_ERROR = _("Unknown error");
+-	public abstract const string NOTEBOOK_NAME_SHOULDNT_CONTAIN_RESERVED_CHAR = _("Notebook names cannot contain a “/”");
+-	public abstract const string NOTEBOOK_NAME_SHOULDNT_BE_BLANK = _("Notebook names cannot be blank");
+-	public abstract const string NOTEBOOK_X_ALREADY_EXISTS = _("Notebook “%s” already exists");
+-	public abstract const string COULDNT_CREATE_NOTEBOOK = _("Could not create notebook");
+-	public abstract const string COULDNT_CHANGE_NOTEBOOK = _("Could not change notebook");
+-	public abstract const string COULDNT_DELETE_NOTEBOOK = _("Could not delete notebook");
++	public abstract const string NOTEBOOK_NAME_SHOULDNT_CONTAIN_RESERVED_CHAR = _("Folder names cannot contain a “/”");
++	public abstract const string NOTEBOOK_NAME_SHOULDNT_BE_BLANK = _("Folder names cannot be blank");
++	public abstract const string NOTEBOOK_X_ALREADY_EXISTS = _("Folder “%s” already exists");
++	public abstract const string COULDNT_CREATE_NOTEBOOK = _("Could not create folder");
++	public abstract const string COULDNT_CHANGE_NOTEBOOK = _("Could not change folder");
++	public abstract const string COULDNT_DELETE_NOTEBOOK = _("Could not delete folder");
+ 	public abstract const string MARKDOWN_CHEATSHEET = _("Markdown Cheatsheet");
+ 	public abstract const string SEARCH = _("Search");
+ 	public abstract const string RENAME = _("Rename");
+ 	public abstract const string COULDNT_FIND_APP_TO_HANDLE_URIS = _("Could not find an app to handle file URIs");
+ 	public abstract const string APPLY = _("Apply");
+ 	public abstract const string CANCEL = _("Cancel");
+-	public abstract const string PICK_NOTES_DIR = _("Pick where the notebooks will be stored");
++	public abstract const string PICK_NOTES_DIR = _("Pick where the folders will be stored");
+ 	public abstract const string PICK_TRASH_DIR = _("Pick where the trash can will be stored");
+ 	public abstract const string ALL_NOTES = _("All Notes");
+-	public abstract const string NOTEBOOK = _("Notebook");
++	public abstract const string NOTEBOOK = _("Folder");
+ 	public abstract const string LAST_MODIFIED = _("Last Modified");
+ 	public abstract const string EXTENSION = _("Extension");
+ 	public abstract const string UNRECOGNIZED_URI = _("Unable to recognize URI");
+ 	public abstract const string PICK_NOTE_FONT = _("Pick primary font for notes");
+ 	public abstract const string PICK_CODE_FONT = _("Pick monospace font for code");
+ 	public abstract const string FILE_CHANGED_ON_DISK = _("File Changed On Disk");
+-	public abstract const string FILE_CHANGED_DIALOG_TRIPLE = _("The file has changed on disk since it was last saved/loaded by Folio.\n\nYou may do one of the following:\n\n • Reload the file (discarding any changes you have made in Folio)\n • Overwrite the file (discarding any changes made outside of Folio)\n • Cancel the operation and manually resolve the issue\n\nNote: Canceling the save if you have already moved to a new note/notebook will discard your changes.");
++	public abstract const string FILE_CHANGED_DIALOG_TRIPLE = _("The file has changed on disk since it was last saved/loaded by Folio.\n\nYou may do one of the following:\n\n • Reload the file (discarding any changes you have made in Folio)\n • Overwrite the file (discarding any changes made outside of Folio)\n • Cancel the operation and manually resolve the issue\n\nNote: Canceling the save if you have already moved to a new note/folder will discard your changes.");
+ 	public abstract const string FILE_CHANGED_RELOAD = _("Reload");
+ 	public abstract const string FILE_CHANGED_OVERWRITE = _("Overwrite");
+ 	public abstract const string FILE_CHANGED_CANCEL = _("Cancel");
+ 	public abstract const string FILE_CHANGED_DIALOG_DOUBLE = _("The file has changed on disk by another application.\n\nYou may do one of the following:\n\n • Reload the file (discarding any changes you have made in Folio)\n • Overwrite the file (discarding any changes made outside of Folio)");
+-	public abstract const string NEW_NOTE_NAME = _("Note");
+-	public abstract const string NEW_NOTE_NAME_X = _("Note %i");
++	public abstract const string NEW_NOTE_NAME = _("New Note");
++	public abstract const string NEW_NOTE_NAME_X = _("New Note %i");
+ 	public abstract const string NOTE_SORT_ORDER_TIME_ASC = _("Modified Time - Ascending");
+ 	public abstract const string NOTE_SORT_ORDER_TIME_DSC = _("Modified Time - Descending");
+ 	public abstract const string NOTE_SORT_ORDER_ALPHA_ASC = _("Alphabetical - Ascending");
+diff --git a/src/ui/widgets/markdown/markdown_view.vala b/src/ui/widgets/markdown/markdown_view.vala
+index 243633a..57dca72 100644
+--- a/src/ui/widgets/markdown/markdown_view.vala
++++ b/src/ui/widgets/markdown/markdown_view.vala
+@@ -366,7 +366,88 @@ public class GtkMarkdown.View : GtkSource.View {
+ 
+ 	private Regex filter_escapes;
+ 
++	// "- [ ]" and "- [x]" at the start of a line are shown as a circle; the file keeps the text.
++	private Gtk.TextTag text_tag_check;
++
++	private bool check_at (int line, out Gtk.TextIter a, out Gtk.TextIter e, out bool done) {
++		buffer.get_iter_at_line (out a, line);
++		done = false;
++		while (a.get_char () == ' ' || a.get_char () == '\t') a.forward_char ();
++		e = a;
++		if (text_mode || !e.forward_chars (5) && !e.is_end ()) return false;
++		var t = buffer.get_text (a, e, true);
++		done = t == "- [x]" || t == "- [X]";
++		return done || t == "- [ ]";
++	}
++
++	private Graphene.Rect check_rect (Gtk.TextIter a, Gtk.TextIter e) {
++		Gdk.Rectangle r, q;
++		get_iter_location (a, out r);
++		get_iter_location (e, out q);
++		var d = 16.0f;
++		return { { r.x + (q.x - r.x - d) / 2, r.y + (r.height - d) / 2 }, { d, d } };
++	}
++
++	private void on_check_pressed (Gtk.GestureClick g, int n, double x, double y) {
++		int bx, by, top;
++		Gtk.TextIter a, e;
++		bool done;
++		window_to_buffer_coords (Gtk.TextWindowType.WIDGET, (int) x, (int) y, out bx, out by);
++		get_line_at_y (out a, by, out top);
++		if (!sensitive) return;
++		if (!check_at (a.get_line (), out a, out e, out done)) return;
++		var r = check_rect (a, e);
++		if (bx < r.origin.x - 4 || bx > r.origin.x + r.size.width + 4 || by < r.origin.y - 4 || by > r.origin.y + r.size.height + 4) return;
++		g.set_state (Gtk.EventSequenceState.CLAIMED);
++		buffer.begin_user_action ();
++		buffer.delete (ref a, ref e);
++		var line = a.get_line ();
++		buffer.insert (ref a, done ? "- [ ]" : "- [x]", 5);
++		buffer.end_user_action ();
++		format_line (line);
++		format_line_cursor (line);
++	}
++
++	public override void snapshot_layer (Gtk.TextViewLayer layer, Gtk.Snapshot snapshot) {
++		base.snapshot_layer (layer, snapshot);
++		if (layer != Gtk.TextViewLayer.BELOW_TEXT || text_mode) return;
++		Gdk.Rectangle v;
++		Gtk.TextIter from, to, a, e;
++		int top;
++		bool done;
++		get_visible_rect (out v);
++		get_line_at_y (out from, v.y, out top);
++		get_line_at_y (out to, v.y + v.height, out top);
++		var gold = Gdk.RGBA ();
++		gold.parse ("#e0ab16");
++		var grey = get_color ();
++		grey.alpha = 0.45f;
++		for (var i = from.get_line (); i <= to.get_line (); i++) {
++			if (!check_at (i, out a, out e, out done)) continue;
++			var r = check_rect (a, e);
++			var round = Gsk.RoundedRect ().init_from_rect (r, r.size.width / 2);
++			if (!done) {
++				snapshot.append_border (round, { 1.5f, 1.5f, 1.5f, 1.5f }, { grey, grey, grey, grey });
++				continue;
++			}
++			snapshot.push_rounded_clip (round);
++			snapshot.append_color (gold, r);
++			snapshot.pop ();
++			var d = r.size.width;
++			var path = new Gsk.PathBuilder ();
++			path.move_to (r.origin.x + d * 0.27f, r.origin.y + d * 0.53f);
++			path.line_to (r.origin.x + d * 0.44f, r.origin.y + d * 0.69f);
++			path.line_to (r.origin.x + d * 0.73f, r.origin.y + d * 0.33f);
++			var pen = new Gsk.Stroke (1.7f);
++			pen.set_line_cap (Gsk.LineCap.ROUND);
++			snapshot.append_stroke (path.to_path (), pen, { 1, 1, 1, 1 });
++		}
++	}
++
+ 	construct {
++		var ticks = new Gtk.GestureClick () { button = Gdk.BUTTON_PRIMARY, propagation_phase = Gtk.PropagationPhase.CAPTURE };
++		ticks.pressed.connect ((n, x, y) => on_check_pressed (ticks, n, x, y));
++		add_controller (ticks);
+ 		try {
+ 			var f = RegexCompileFlags.OPTIMIZE | RegexCompileFlags.CASELESS;
+ 			is_link = new Regex ("\\[([^\\[]*?)\\](\\([^\\)\\n]*?\\))", f, 0);
+@@ -543,6 +624,7 @@ public class GtkMarkdown.View : GtkSource.View {
+ 
+ 	private Gtk.TextTag[] text_tags_title;
+ 
++	private Gtk.TextTag text_tag_first;
+ 	private Gtk.TextTag text_tag_url;
+ 	private Gtk.TextTag text_tag_escaped;
+ 	private Gtk.TextTag text_tag_blockquote;
+@@ -603,6 +685,15 @@ public class GtkMarkdown.View : GtkSource.View {
+ 
+ 			update_title_styling ();
+ 
++			text_tag_first = get_or_create_tag ("notes-first-line");
++			text_tag_first.weight = 700;
++			text_tag_first.scale = 1.65;
++
++			text_tag_check = get_or_create_tag ("notes-check");
++			text_tag_check.family = "monospace";
++			text_tag_check.scale = 0.8;
++			text_tag_check.foreground = "rgba(0,0,0,0.001)";
++
+ 			text_tag_url = get_or_create_tag ("markdown-link");
+ 			text_tag_url.foreground_rgba = url_color;
+ 			text_tag_url.underline = Pango.Underline.SINGLE;
+@@ -725,6 +816,8 @@ public class GtkMarkdown.View : GtkSource.View {
+ 	}
+ 
+ 	private void remove_tags_format (Gtk.TextIter start, Gtk.TextIter end) {
++		buffer.remove_tag (text_tag_first, start, end);
++		buffer.remove_tag (text_tag_check, start, end);
+ 		buffer.remove_tag (text_tag_url, start, end);
+ 		buffer.remove_tag (text_tag_escaped, start, end);
+ 		buffer.remove_tag (text_tag_code_span, start, end);
+@@ -897,6 +990,10 @@ public class GtkMarkdown.View : GtkSource.View {
+         remove_tags_format (line_start, line_end);
+ 
+         format_heading (line_start, line_end);
++		Gtk.TextIter check_a, check_e;
++		bool check_done;
++		if (check_at (line, out check_a, out check_e, out check_done))
++			buffer.apply_tag (text_tag_check, check_a, check_e);
+ 		try {
+ 			format_horizontal_rule (line_start, line_end, ref line_text);
+ 		} catch (Error e) {}
+@@ -1002,6 +1099,8 @@ public class GtkMarkdown.View : GtkSource.View {
+ 		var title_level = get_title_level (line_start.get_line ());
+ 		if (title_level != 0) {
+ 			buffer.apply_tag (text_tags_title[title_level - 1], line_start, line_end);
++		} else if (line_start.get_line () == 0) {
++			buffer.apply_tag (text_tag_first, line_start, line_end);
+ 		}
+ 	}
+ 
+diff --git a/src/ui/window/app_menu/app_menu.blp b/src/ui/window/app_menu/app_menu.blp
+index 2bfe41a..43f8d7c 100644
+--- a/src/ui/window/app_menu/app_menu.blp
++++ b/src/ui/window/app_menu/app_menu.blp
+@@ -23,11 +23,11 @@ menu primary_menu {
+   }
+   section {
+     item {
+-      label: _("_New Notebook");
++      label: _("_New Folder");
+       action: "app.new-notebook";
+     }
+     item {
+-      label: _("_Edit Notebook");
++      label: _("_Edit Folder");
+       action: "app.edit-notebook";
+     }
+   }
+@@ -41,7 +41,7 @@ menu primary_menu {
+       action: "win.show-help-overlay";
+     }
+     item {
+-      label: _("_About Folio");
++      label: _("_About Notes");
+       action: "app.about";
+     }
+   }
+diff --git a/src/ui/window/notebooks_bar/notebook_create_popup.blp b/src/ui/window/notebooks_bar/notebook_create_popup.blp
+index 6cc32c4..3197ad5 100644
+--- a/src/ui/window/notebooks_bar/notebook_create_popup.blp
++++ b/src/ui/window/notebooks_bar/notebook_create_popup.blp
+@@ -13,7 +13,7 @@ StringList icon_types {
+ }
+ 
+ Gtk.ColorDialog color_dialog {
+-  title: _("Notebook Color");
++  title: _("Folder Color");
+   modal: true;
+ }
+ 
+@@ -31,18 +31,21 @@ template $FolioNotebookCreatePopup : Adw.Dialog {
+ 
+       Overlay {
+ 
+-        [overlay]
+         Adw.HeaderBar {
+ 
+           hexpand: true;
+           vexpand: false;
+-          valign: start;
+ 
+           [title]
+-          Box {}
++          Label {
++            label: bind template.title;
++            styles ["heading"]
++          }
+         }
+ 
++        [overlay]
+         $FolioNotebookPreview preview {
++          visible: false;
+           margin-top: 45;
+           styles ["notebook-preview"]
+         }
+@@ -53,9 +56,10 @@ template $FolioNotebookCreatePopup : Adw.Dialog {
+         orientation: horizontal;
+         margin-start: 18;
+         margin-end: 18;
++        margin-top: 0;
+ 
+         Entry entry {
+-          placeholder-text: _("Notebook Name");
++          placeholder-text: _("Folder Name");
+           hexpand: true;
+         }
+       }
+@@ -67,7 +71,7 @@ template $FolioNotebookCreatePopup : Adw.Dialog {
+         wrap: true;
+         visible: false;
+ 
+-        label: _("Duplicate notebook names are not allowed!");
++        label: _("Duplicate folder names are not allowed!");
+       }
+ 
+       Box {
+@@ -75,6 +79,7 @@ template $FolioNotebookCreatePopup : Adw.Dialog {
+         orientation: horizontal;
+         margin-start: 18;
+         margin-end: 18;
++        visible: false;
+ 
+         styles ["linked"]
+ 
+@@ -115,7 +120,7 @@ template $FolioNotebookCreatePopup : Adw.Dialog {
+         }
+ 
+         ColorDialogButton button_color {
+-          rgba: "#2ec27eff";
++          rgba: "#f5c211ff";
+           hexpand: false;
+           dialog: color_dialog;
+         }
+@@ -123,7 +128,7 @@ template $FolioNotebookCreatePopup : Adw.Dialog {
+ 
+       Button button_create {
+ 
+-        label: _("Create Notebook");
++        label: _("Create Folder");
+         margin-start: 16;
+         margin-end: 16;
+ 
+diff --git a/src/ui/window/notebooks_bar/notebooks_bar.blp b/src/ui/window/notebooks_bar/notebooks_bar.blp
+index 66aa365..bad3bc5 100644
+--- a/src/ui/window/notebooks_bar/notebooks_bar.blp
++++ b/src/ui/window/notebooks_bar/notebooks_bar.blp
+@@ -70,7 +70,7 @@ template $FolioNotebooksBar : Box {
+ 
+               [overlay]
+               Image {
+-                icon-name: "view-list-symbolic";
++                icon-name: "folder-symbolic";
+                 halign: center;
+               }
+             }
+@@ -92,7 +92,7 @@ template $FolioNotebooksBar : Box {
+               orientation: horizontal;
+ 
+               Image {
+-                icon-name: "view-list-symbolic";
++                icon-name: "folder-symbolic";
+               }
+ 
+               Label {
+@@ -110,7 +110,7 @@ template $FolioNotebooksBar : Box {
+         vexpand: true;
+ 
+         accessibility {
+-          label: _("Notebooks");
++          label: _("Folders");
+         }
+       }
+     }
+@@ -126,7 +126,7 @@ template $FolioNotebooksBar : Box {
+     styles ["flat", "trash-button"]
+ 
+     accessibility {
+-      label: _("Trash");
++      label: _("Recently Deleted");
+     }
+ 
+     Overlay {
+@@ -168,7 +168,7 @@ template $FolioNotebooksBar : Box {
+       Label {
+         ellipsize: end;
+         halign: start;
+-        label: _("Trash");
++        label: _("Recently Deleted");
+       }
+     }
+   }
+diff --git a/src/ui/window/notebooks_bar/notebooks_bar.vala b/src/ui/window/notebooks_bar/notebooks_bar.vala
+index a605353..395bc1e 100644
+--- a/src/ui/window/notebooks_bar/notebooks_bar.vala
++++ b/src/ui/window/notebooks_bar/notebooks_bar.vala
+@@ -39,7 +39,7 @@ public class Folio.NotebooksBar : Gtk.Box {
+ 		settings.bind ("enable-3-pane", this, "paned", SettingsBindFlags.DEFAULT);
+ 		all_button_revealer.set_reveal_child (settings.get_boolean ("show-all-notes"));
+ 
+-		window_title.title = Strings.APP_NAME;
++		window_title.title = "";
+ 
+ 		notify["paned"].connect (on_paned_change);
+ 	}
+diff --git a/src/ui/window/sidebar/note_card.blp b/src/ui/window/sidebar/note_card.blp
+index 4c8090e..39b16b9 100644
+--- a/src/ui/window/sidebar/note_card.blp
++++ b/src/ui/window/sidebar/note_card.blp
+@@ -56,13 +56,35 @@ template $FolioNoteCard : Box {
+ 
+     Label subtitle {
+       ellipsize: end;
+-      hexpand: true;
+       halign: start;
+-      styles ["caption", "dim-label"]
++      styles ["note-date"]
++    }
++
++    Label preview {
++      ellipsize: end;
++      hexpand: true;
++      xalign: 0;
++      margin-start: 6;
++      styles ["note-preview"]
+     }
+ 
+     Label extension {
+       styles ["caption", "extension"]
+     }
+   }
++
++  Box folder_row {
++    spacing: 4;
++    visible: false;
++    styles ["note-folder"]
++
++    Image {
++      icon-name: "folder-symbolic";
++      pixel-size: 12;
++    }
++
++    Label folder {
++      ellipsize: end;
++    }
++  }
+ }
+diff --git a/src/ui/window/sidebar/note_card.vala b/src/ui/window/sidebar/note_card.vala
+index 6ecbf58..4a2acf8 100644
+--- a/src/ui/window/sidebar/note_card.vala
++++ b/src/ui/window/sidebar/note_card.vala
+@@ -8,11 +8,15 @@ public class Folio.NoteCard : Gtk.Box {
+ 		set {
+ 			this._note = value;
+ 			if (value != null) {
+-				label.label = value.name;
+-				var time_string = value.time_modified.format ("%-d %b, %-H:%M").strip ();
+-				subtitle.label = _window.window_model.state == WindowModel.State.NOTEBOOK
+-					? time_string
+-					: @"$(time_string) - $(value.notebook.name)";
++				string first, second;
++				value.peek (out first, out second);
++				label.label = value.is_auto_named && first != "" ? first : value.name;
++				var body = first == "" ? "No additional text" : first != label.label ? first : second != "" ? second : "No additional text";
++				preview.label = body;
++				var time_string = short_date (value.time_modified);
++				subtitle.label = time_string;
++				folder_row.visible = _window.window_model.state != WindowModel.State.NOTEBOOK;
++				folder.label = value.notebook.name;
+ 				extension.label = value.extension;
+ 				extension.visible = !value.is_markdown;
+ 				tooltip_text = value.name;
+@@ -48,6 +52,33 @@ public class Folio.NoteCard : Gtk.Box {
+ 	[GtkChild] unowned Gtk.Button button_apply;
+ 	[GtkChild] unowned Gtk.Label subtitle;
+ 	[GtkChild] unowned Gtk.Label extension;
++	[GtkChild] unowned Gtk.Label preview;
++	[GtkChild] unowned Gtk.Label folder;
++	[GtkChild] unowned Gtk.Box folder_row;
++
++	private static int days_ago (DateTime t) {
++		var n = new DateTime.now_local (); var l = t.to_local ();
++		var a = new DateTime.local (n.get_year (), n.get_month (), n.get_day_of_month (), 12, 0, 0);
++		var b = new DateTime.local (l.get_year (), l.get_month (), l.get_day_of_month (), 12, 0, 0);
++		return (int) ((a.difference (b) + TimeSpan.HOUR * 2) / TimeSpan.DAY);
++	}
++
++	private static string short_date (DateTime t) {
++		var d = days_ago (t); var l = t.to_local ();
++		if (d <= 0) return l.format ("%H:%M");
++		if (d == 1) return "Yesterday";
++		return d < 7 ? l.format ("%A") : l.format ("%d/%m/%Y");
++	}
++
++	// The heading above a group of notes, as in Apple Notes.
++	public static string group_of (DateTime t) {
++		var d = days_ago (t); var l = t.to_local ();
++		if (d <= 0) return "Today";
++		if (d == 1) return "Yesterday";
++		if (d <= 7) return "Previous 7 Days";
++		if (d <= 30) return "Previous 30 Days";
++		return l.get_year () == new DateTime.now_local ().get_year () ? l.format ("%B") : l.format ("%Y");
++	}
+ 
+ 	private Gtk.DragSource drag_controller;
+ 
+@@ -121,7 +152,6 @@ public class Folio.NoteCard : Gtk.Box {
+ 	}
+ 
+ 	public void note_navigate (int n_press, double x, double y) {
+-		print (n_press.to_string ());
+ 		if (n_press == 1 && clickthrough) {
+ 			GLib.Timeout.add_once (175, on_note_navigate_delay);
+ 		}
+@@ -151,6 +181,7 @@ public class Folio.NoteCard : Gtk.Box {
+ 		||  focused == button_apply
+ 		||  focused == this
+ 		||  focused == parent
++		||  (parent != null && focused == parent.parent)
+ 		) return;
+ 		exit_rename ();
+ 	}
+diff --git a/src/ui/window/sidebar/note_menu.blp b/src/ui/window/sidebar/note_menu.blp
+index 1bd4e50..99e2afc 100644
+--- a/src/ui/window/sidebar/note_menu.blp
++++ b/src/ui/window/sidebar/note_menu.blp
+@@ -43,7 +43,7 @@ template $FolioNoteMenuPopover : Popover {
+       styles ["flat", "modelbutton"]
+ 
+       Label {
+-        label: _("Move to Notebook…");
++        label: _("Move to Folder…");
+         halign: start;
+       }
+     }
+diff --git a/src/ui/window/window.blp b/src/ui/window/window.blp
+index 5a115d9..e88bd30 100644
+--- a/src/ui/window/window.blp
++++ b/src/ui/window/window.blp
+@@ -3,7 +3,8 @@ using Adw 1;
+ 
+ template $FolioWindow: Adw.ApplicationWindow {
+   styles [
+-    "transparent"
++    "transparent",
++    "mac-notes"
+   ]
+ 
+   Adw.ToastOverlay toast_overlay {
+@@ -22,7 +23,9 @@ template $FolioWindow: Adw.ApplicationWindow {
+       }
+ 
+       child: Adw.NavigationSplitView leaflet {
+-        min-sidebar-width: 264;
++        min-sidebar-width: 450;
++        max-sidebar-width: 500;
++        sidebar-width-fraction: 0.45;
+ 
+         [sidebar]
+         Adw.NavigationPage sidebar {
+@@ -52,7 +55,7 @@ template $FolioWindow: Adw.ApplicationWindow {
+ 
+                     [start]
+                     Button button_create_note {
+-                      icon-name: "list-add-symbolic";
++                      icon-name: "document-edit-symbolic";
+                       action-name: "app.new-note";
+                       tooltip-text: _("New Note");
+                     }
+@@ -183,7 +186,7 @@ template $FolioWindow: Adw.ApplicationWindow {
+               valign: center;
+ 
+               Label {
+-                label: _("Create a notebook");
++                label: _("Create a folder");
+ 
+                 styles [
+                   "title-1"
+@@ -191,7 +194,7 @@ template $FolioWindow: Adw.ApplicationWindow {
+               }
+ 
+               Button {
+-                label: _("New Notebook");
++                label: _("New Folder");
+                 action-name: "app.new-notebook";
+                 margin-bottom: 32;
+                 margin-top: 32;
+@@ -242,7 +245,7 @@ template $FolioWindow: Adw.ApplicationWindow {
+                     halign: center;
+ 
+                     styles [
+-                      "title"
++                      "note-when"
+                     ]
+ 
+                     [start]
+@@ -276,6 +279,14 @@ template $FolioWindow: Adw.ApplicationWindow {
+                   visible: true;
+                 }
+ 
++                [start]
++                Button button_delete {
++                  icon-name: "user-trash-symbolic";
++                  tooltip-text: _("Delete Note");
++                  action-name: "app.delete-note";
++                  visible: bind button_more_menu.visible;
++                }
++
+                 [end]
+                 MenuButton button_more_menu {
+                   icon-name: "view-more-symbolic";
+@@ -286,10 +297,26 @@ template $FolioWindow: Adw.ApplicationWindow {
+                   };
+                 }
+ 
++                [end]
++                Button {
++                  icon-name: "checkbox-checked-symbolic";
++                  tooltip-text: _("Checklist");
++                  action-name: "win.toggle-check";
++                  visible: bind edit_view.is-editable;
++                }
++
++                [end]
++                MenuButton {
++                  icon-name: "font-x-generic-symbolic";
++                  tooltip-text: _("Format");
++                  menu-model: style_menu;
++                  visible: bind edit_view.is-editable;
++                }
++
+                 [end]
+                 Button button_open_in_notebook {
+-                  icon-name: "document-edit-symbolic";
+-                  tooltip-text: _("Open in Notebook");
++                  icon-name: "folder-open-symbolic";
++                  tooltip-text: _("Open in Folder");
+                 }
+ 
+                 [end]
+@@ -307,6 +334,28 @@ template $FolioWindow: Adw.ApplicationWindow {
+   }
+ }
+ 
++menu style_menu {
++  section {
++    item { label: _("Title"); action: "win.set-heading"; target: "1"; }
++    item { label: _("Heading"); action: "win.set-heading"; target: "2"; }
++    item { label: _("Subheading"); action: "win.set-heading"; target: "3"; }
++    item { label: _("Body"); action: "win.set-heading"; target: "0"; }
++  }
++
++  section {
++    item { label: _("Bold"); action: "win.format-bold"; }
++    item { label: _("Italic"); action: "win.format-italic"; }
++    item { label: _("Strikethrough"); action: "win.format-strikethrough"; }
++    item { label: _("Highlight"); action: "win.format-highlight"; }
++  }
++
++  section {
++    item { label: _("Link"); action: "win.insert-link"; }
++    item { label: _("Code"); action: "win.insert-code-span"; }
++    item { label: _("Line"); action: "win.insert-horizontal-rule"; }
++  }
++}
++
+ menu more_menu {
+   section {
+     item {
+diff --git a/src/ui/window/window.vala b/src/ui/window/window.vala
+index 2efc909..cc5e892 100644
+--- a/src/ui/window/window.vala
++++ b/src/ui/window/window.vala
+@@ -91,6 +91,9 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 		{ "insert-code-span", on_insert_code_span },
+ 		{ "insert-horizontal-rule", on_insert_horizontal_rule },
+ 
++		{ "toggle-check", on_toggle_check },
++		{ "set-heading", on_set_heading, "s" },
++
+ 		{ "toggle-sidebar", toggle_sidebar_visibility_action },
+ 		{ "search-notes", toggle_search },
+ 		{ "save-note", save_current_note },
+@@ -136,7 +139,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 	public Window (Application app) {
+ 		Object (
+ 			application: app,
+-			title: "Folio",
++			title: "Notes",
+ 			icon_name: Config.APP_ID
+ 		);
+ 
+@@ -184,6 +187,9 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 
+ 		this.on_3_pane_change (settings.get_boolean ("enable-3-pane"));
+ 
++		var last = window_model.try_get_note_from_path (window_model.last_note);
++		if (last != null) window_model.open_note_in_notebook (last);
++
+ 		leaflet.show_content = false; // Don't start in note view.
+ 	}
+ 
+@@ -204,26 +210,20 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 				autosave_interval = 5;
+ 			}
+ 
+-			GLib.Timeout.add_seconds (autosave_interval, on_auto_save);
+ 		}
+ 	}
+ 
+-	private bool on_auto_save () {
+-		var settings = new Settings (Config.APP_ID);
+-		var timer = settings.get_int("autosave-interval");
+-
+-		if (autosave_interval != timer) {
+-			setup_autosave ();
+-			return GLib.Source.REMOVE;
+-		}
+-
+-		if (disable_autosave_on_next_call == true) {
+-			disable_autosave_on_next_call = false;
+-			return GLib.Source.REMOVE;
+-		}
++	private uint pause_id = 0;
+ 
+-		window_model.save_note (this);
+-		return true;
++	private void save_after_pause () {
++		if (pause_id != 0) Source.remove (pause_id);
++		pause_id = 0;
++		if (!new Settings (Config.APP_ID).get_boolean ("enable-autosave")) return;
++		pause_id = GLib.Timeout.add (1500, () => {
++			pause_id = 0;
++			window_model.save_note (this);
++			return Source.REMOVE;
++		});
+ 	}
+ 
+ 	private void on_window_model_notes_model_change () {
+@@ -239,6 +239,11 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 
+ 	private bool on_close_request () {
+ 		save_current_note ();
++		var last = window_model.note;
++		if (last != null && last.is_auto_named) {
++			window_model.name_after_text (last);
++			window_state.set_string ("note", last.id);
++		}
+ 		window_state.set_int ("width", default_width);
+ 		window_state.set_int ("height", default_height);
+ 		window_state.set_boolean ("maximized", maximized);
+@@ -354,7 +359,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 				}
+ 			}
+ 
+-			note_title.label = (note.is_markdown) ? note.name : note.file_name;
++			note_title.label = note.time_modified.to_local ().format ("%-d %B %Y at %H:%M");
+ 			if (is_markdown || is_text) {
+ 				set_text_view_state (TextViewState.TEXT_VIEW);
+ 			} else {
+@@ -375,6 +380,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 		if (!sidebar_revealer.reveal_child)
+ 			headerbar_edit_view_revealer.reveal_child = false;
+ 		window_model.is_unsaved = true;
++		save_after_pause ();
+ 	}
+ 
+ 	public void toast (string text) {
+@@ -452,6 +458,8 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 		}
+ 	}
+ 
++	private void on_toggle_check () { if (edit_view.is_editable) edit_view.toggle_check (); }
++	private void on_set_heading (SimpleAction a, Variant? v) { if (edit_view.is_editable) edit_view.set_heading (int.parse (v.get_string ())); }
+ 	private void on_format_bold () { edit_view.format_selection_bold (); }
+ 	private void on_format_italic () { edit_view.format_selection_italic (); }
+ 	private void on_format_strikethrough () { edit_view.format_selection_strikethrough (); }
+@@ -482,7 +490,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 	}
+ 
+ 	private void update_editability () {
+-		edit_view.is_editable = window_model.note != null && window_model.state == WindowModel.State.NOTEBOOK;
++		edit_view.is_editable = window_model.note != null && window_model.state != WindowModel.State.TRASH;
+ 	}
+ 
+ 	private bool is_sidebar_hidden() {
+@@ -503,7 +511,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 	}
+ 
+ 	private void on_update_state (WindowModel.State state, NoteContainer? container, bool is_note_clicked = false) {
+-		button_create_note.visible = state == WindowModel.State.NOTEBOOK;
++		button_create_note.visible = state != WindowModel.State.TRASH;
+ 		button_empty_trash.visible = state == WindowModel.State.TRASH;
+ 
+ 		var notebook = (container is Notebook) ? container as Notebook : null;
+@@ -513,7 +521,8 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 		if (container != null) {
+ 			set_text_view_state (state == WindowModel.State.TRASH ? TextViewState.EMPTY_TRASH : TextViewState.EMPTY_NOTEBOOK);
+ 			notebook_title.title = container.name;
+-			notebook_title.subtitle = state == WindowModel.State.TRASH ? Strings.X_NOTES.printf (container.get_n_items ()) : null;
++			update_count ();
++			container.items_changed.connect (update_count);
+ 			notebook_title.update_property (Gtk.AccessibleProperty.LABEL, container.name, -1);
+ 
+ 			var factory = new Gtk.SignalListItemFactory ();
+@@ -530,20 +539,54 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 		}
+ 	}
+ 
++	private void update_count () {
++		var c = window_model.note_container;
++		if (c == null || c.loaded_notes == null) return;
++		var n = c.get_n_items ();
++		notebook_title.subtitle = n == 1 ? "1 Note" : Strings.X_NOTES.printf (n);
++	}
++
++	private Note? note_in (Gtk.ListItem li, int step) {
++		var m = window_model.notes_model;
++		var i = (int) li.position + step;
++		return m == null || li.position == Gtk.INVALID_LIST_POSITION || i < 0 ? null : m.get_item (i) as Note;
++	}
++
++	// "Today", "Yesterday", ... above the first note of each group
++	private void update_group (Gtk.ListItem li) {
++		var box = li.child as Gtk.Box;
++		var note = li.item as Note;
++		if (box == null || note == null) return;
++		var head = (Gtk.Label) box.get_first_child ();
++		var before = note_in (li, -1);
++		var query = window_model.search_sorter.target;
++		var group = NoteCard.group_of (note.time_modified);
++		head.label = group;
++		head.visible = (query == null || query == "") && note_sort_order == 0
++			&& (before == null || NoteCard.group_of (before.time_modified) != group);
++	}
++
+ 	private void on_notebook_notes_list_factory_setup (Object obj) {
+ 		var widget = new NoteCard ();
+ 		widget.window = this;
+ 		var li = obj as Gtk.ListItem;
+ 		if (li != null ) {
+-			li.child = widget;
++			var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
++			var head = new Gtk.Label ("") { xalign = 0, visible = false };
++			head.add_css_class ("group-head");
++			box.append (head);
++			box.append (widget);
++			li.child = box;
++			li.notify["position"].connect ((o, p) => update_group ((Gtk.ListItem) o));
+ 		}
+ 	}
+ 
+ 	private void on_notebook_notes_list_factory_bind (Object obj) {
+ 		var list_item = obj as Gtk.ListItem;
+-		var widget = list_item.child as NoteCard;
++		var widget = list_item.child.get_last_child () as NoteCard;
+ 		var item = list_item.item as Note;
+ 		widget.note = item;
++		update_group (list_item);
+ 	}
+ 
+ 	private enum TextViewState {
+@@ -559,7 +602,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 		text_view_empty_trash.visible = state == TextViewState.EMPTY_TRASH;
+ 		text_view_no_notebook.visible = state == TextViewState.NO_NOTEBOOK;
+ 		edit_view.visible = state == TextViewState.TEXT_VIEW;
+-		button_more_menu.visible = state == TextViewState.TEXT_VIEW && edit_view.is_editable;
++		button_more_menu.visible = state == TextViewState.TEXT_VIEW && window_model.state == WindowModel.State.NOTEBOOK;
+ 		button_open_in_notebook.visible = state == TextViewState.TEXT_VIEW && window_model.state == WindowModel.State.ALL;
+ 		external_file_type_notebook.visible = state == TextViewState.EXTERNAL_FILE;
+ 	}
+@@ -567,7 +610,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 	private void recolor (Notebook? notebook) {
+ 		var rgba = Gdk.RGBA ();
+ 		var light_rgba = Gdk.RGBA ();
+-		var rgb = (notebook == null) ? Color.RGB () : Color.RGBA_to_rgb (notebook.color);
++		var rgb = Color.RGBA_to_rgb (WindowModel.folder_color ());
+ 		var hsl = Color.rgb_to_hsl (rgb);
+ 		{
+ 			hsl.l = 0.5f;
+@@ -673,6 +716,7 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 		}
+ 		try {
+ 			window_model.create_note (name);
++			edit_view.focus_text ();
+ 		} catch (ProviderError e) {
+ 			if (e is ProviderError.ALREADY_EXISTS)
+ 				toast (Strings.NOTE_X_ALREADY_EXISTS.printf (name));
+@@ -703,7 +747,6 @@ public class Folio.Window : Adw.ApplicationWindow {
+ 			if (window_model.note == note) {
+ 				save_current_note();
+ 				window_model.change_note (note, name, extension, true);
+-				note_title.label = (note.is_markdown) ? note.name : note.file_name;
+ 			} else {
+ 				window_model.change_note (note, name, extension, false);
+ 			}
+diff --git a/src/ui/window/window_model.vala b/src/ui/window/window_model.vala
+index 6ff3056..d80463e 100644
+--- a/src/ui/window/window_model.vala
++++ b/src/ui/window/window_model.vala
+@@ -37,7 +37,10 @@ public class Folio.WindowModel : Object {
+ 	private string search_for_notebook;
+ 	private string search_for_note;
+ 
++	public string last_note = "";
++
+ 	construct {
++		last_note = new Settings (@"$(Config.APP_ID).WindowState").get_string ("note");
+ 		{
+ 			var settings = new Settings (Config.APP_ID);
+ 			var path = settings.get_string ("notes-dir");
+@@ -47,6 +50,7 @@ public class Folio.WindowModel : Object {
+ 			try {
+ 				notebook_provider.set_directory (notes_dir);
+ 				notebook_provider.load ();
++				if (notebook_provider.notebooks.size == 0) notebook_provider.new_notebook (new NotebookInfo ("Notes", folder_color ()));
+ 			} catch (Error e) {}
+ 		}
+ 
+@@ -54,8 +58,7 @@ public class Folio.WindowModel : Object {
+ 		update_notebooks ();
+ 
+ 		{
+-			var settings = new Settings (@"$(Config.APP_ID).WindowState");
+-			var note_path = settings.get_string ("note");
++			var note_path = last_note;
+ 			var note = try_get_note_from_path (note_path);
+ 			if (note != null)
+ 				open_note_in_notebook (note);
+@@ -93,6 +96,34 @@ public class Folio.WindowModel : Object {
+ 		}
+ 	}
+ 
++	public static Gdk.RGBA folder_color () {
++		var c = Gdk.RGBA ();
++		c.parse ("#f5c211");
++		return c;
++	}
++
++	// Give a note that is still called "New Note" its first line as a name.
++	public void name_after_text (Note left) {
++		if (!left.is_auto_named || !(left.notebook is LocalNotebook)) return;
++		left.notebook.load ();
++		Note? n = null;   // the folder may have been read again since
++		foreach (var x in left.notebook.loaded_notes) if (x.file_name == left.file_name) n = x;
++		if (n == null) return;
++		if (!GLib.FileUtils.test (n.path, FileTest.EXISTS)) return;
++		var title = n.title_from_text ();
++		if (title == "") return;
++		for (int i = 1; i < 100; i++) {
++			var t = i == 1 ? title : @"$title $i";
++			if (GLib.FileUtils.test (@"$(n.notebook.path)/$t.md", FileTest.EXISTS)) continue;
++			try {
++				n.notebook.change_note (n, t, "md");
++				n.update_note_time ();
++				if (left != n) left.change (t, "md", n.notebook, n.time_modified);
++			} catch (Error e) { warning (e.message); }
++			return;
++		}
++	}
++
+ 	public void save_note ( Window? window = null) {
+ 		if (window != null) {
+ 			this.window = window;
+@@ -178,11 +209,12 @@ public class Folio.WindowModel : Object {
+ 			return;
+ 		}
+ 
+-		this.search_for_note = note.name;
+-
+-		var n = note_container.loaded_notes
+-			.first_match (match_note_name);
+-		int i = note_container.loaded_notes.index_of (n);
++		int i = note_container.loaded_notes.index_of (note_to_select);
++		if (i == -1) {
++			this.search_for_note = note_to_select.name;
++			i = note_container.loaded_notes.index_of (note_container.loaded_notes.first_match (match_note_name));
++		}
++		if (i == -1) return;
+ 		select_note_at (i);
+ 		navigate_to_notes ();
+ 	}
+@@ -343,7 +375,12 @@ public class Folio.WindowModel : Object {
+ 
+ 		if (this.note == note) return current_buffer;
+ 		save_note (window);
++		var left = this.note;
+ 		this.note = note;
++		if (left != null && left.is_auto_named) Idle.add (() => {
++			if (this.note != left) name_after_text (left);
++			return Source.REMOVE;
++		});
+ 		is_unsaved = false;
+ 		if (note != null) {
+ 			current_buffer = new GtkMarkdown.Buffer (note.load_text ());

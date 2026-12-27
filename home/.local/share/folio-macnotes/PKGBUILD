@@ -1,0 +1,20 @@
+# Folio (github.com/toolstack/Folio) with the look and habits of Apple Notes.
+# Build: makepkg -si    The changes are in macnotes.patch.
+pkgname=folio-macnotes
+pkgver=26.01.r9
+pkgrel=1
+pkgdesc="Notes app like Apple Notes (Folio with a patch)"
+arch=('x86_64')
+url="https://github.com/toolstack/Folio"
+license=('GPL-3.0-or-later')
+depends=('dconf' 'glib2' 'glibc' 'gtk4' 'gtksourceview5' 'libadwaita' 'libgee' 'pango')
+makedepends=('blueprint-compiler' 'gettext' 'git' 'glib2-devel' 'meson' 'vala')
+provides=("folio=26.01")
+conflicts=('folio')
+options=('!debug')
+source=("git+${url}.git#commit=7b7f612349154516e5fb995ac0e79a2228c66bc6" 'macnotes.patch')
+sha256sums=('SKIP' '9b0f1ea92646cb73027ec10aee07d011076942edafd1dde80e16f924807a6fb0')
+
+prepare() { cd Folio; git apply ../macnotes.patch; }
+build() { arch-meson Folio build; meson compile -C build; }
+package() { meson install -C build --destdir "$pkgdir"; }

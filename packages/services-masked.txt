@@ -1,6 +1,7 @@
 firewalld.service
 ldconfig.service
 power-profiles-daemon.service
+systemd-journal-catalog-update.service
 systemd-rfkill.service
 systemd-rfkill.socket
 thermald.service

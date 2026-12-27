@@ -16,12 +16,14 @@ PanelWindow {
     property var shell
     // When the display goes off (idle) its surface is gone for good: open a new one when a display is back.
     // Only a real display has a size and a name; Qt puts a nameless placeholder in between.
-    // With several displays there is one Dock, as on a Mac: it comes to the active one, but not while it is in use.
-    readonly property var wanted: s.screenNow && s.screenNow.name !== "" && s.screenNow.width > 0 ? s.screenNow : null
+    // With several displays: a Dock that hides is one Dock that comes to the active display (not while it is in use).
+    // With hiding off every display has its own and they stay: this one, and one with `fixed` for each other display (shell.qml).
+    property var fixed: null
+    readonly property var wanted: fixed ? fixed : !hiding && display && Quickshell.screens.includes(display) ? display : s.screenNow && s.screenNow.name !== "" && s.screenNow.width > 0 ? s.screenNow : null
     property var display: null
     function follow() { if (!display || !Quickshell.screens.includes(display) || !(menu.visible || fan.open || ma.pressed || drop.containsDrag)) display = wanted }
     onWantedChanged: follow()
-    Component.onCompleted: follow()
+    Component.onCompleted: { if (fixed) apply(s.dock_); follow() }   // the file may still hold the choice before
     // a display right below: the pointer does not stop at this edge, so the place that calls the Dock is wider
     readonly property bool passage: !!screen && Quickshell.screens.some(d => d !== screen && Math.abs(d.y - screen.y - screen.height) < 2 && d.x < screen.x + screen.width && d.x + d.width > screen.x)
     visible: false
@@ -42,12 +44,22 @@ PanelWindow {
         id: store; path: dock.s.stateDir + "dock.json"; printErrors: false; blockLoading: true
         onLoaded: {
             let o; try { o = JSON.parse(text()) } catch (e) { return }
-            if (Array.isArray(o.pins)) dock.pins = o.pins;
-            if (o.size >= 28 && o.size <= 72) dock.size = o.size;
-            dock.magnify = o.magnify !== false; dock.hiding = o.hiding !== false;
+            if (!dock.fixed) dock.apply(o);
         }
     }
-    function save() { store.setText(JSON.stringify({ pins: pins, size: size, magnify: magnify, hiding: hiding })) }
+    function apply(o) {
+        if (Array.isArray(o.pins)) pins = o.pins;
+        if (o.size >= 28 && o.size <= 72) size = o.size;
+        magnify = o.magnify !== false; hiding = o.hiding !== false;
+        zone = pillH + gap; places.restart();
+    }
+    function save() {   // the first Dock writes the file (each FileView skips what it wrote last itself), the others change along
+        const o = { pins: pins, size: size, magnify: magnify, hiding: hiding };
+        if (fixed) { s.dock_.apply(o); s.dock_.save(); return }
+        store.setText(JSON.stringify(o));
+        for (const d of s.docks) if (d && d !== dock) d.apply(o);
+    }
+    function setHiding(v) { hiding = v; save() }
     function resize(v) { size = Math.max(28, Math.min(72, Math.round(v))); settle.restart() }
 
     // ---------- surface ----------
@@ -75,7 +87,7 @@ PanelWindow {
     onShownChanged: if (!shown) peek.open = false
     property bool shown: true
     onBusyChanged: { follow(); hideT.restart(); if (busy && !shown) { look = Theme.look(pill.x, screen.height - pillH - gap, pill.width, pillH); s.look() } }
-    readonly property bool hides: hiding || s.dwl_.fullscreen   // like macOS, always away beside a full screen window
+    readonly property bool hides: hiding || (screen ? s.dwl_.on(screen.name) : s.dwl_).fullscreen   // like macOS, always away beside a full screen window
     onHidesChanged: hideT.restart()
     Timer { id: hideT; running: true; interval: dock.busy ? 120 : 450; onTriggered: dock.shown = !dock.hides || dock.busy }
     property real slide: shown ? 0 : pillH + gap + 4
@@ -168,7 +180,7 @@ PanelWindow {
     function menuItems(k) {
         if (k === "") return [];
         if (k === "sep") return [
-            { text: hiding ? "Turn Hiding Off" : "Turn Hiding On", action: () => { hiding = !hiding; save(); places.restart() } },
+            { text: hiding ? "Turn Hiding Off" : "Turn Hiding On", action: () => Qt.callLater(s.dock_.setHiding, !hiding) },
             { text: magnify ? "Turn Magnification Off" : "Turn Magnification On", action: () => { magnify = !magnify; save() } },
             { sep: true }, { header: "Size" },
             { slider: (size - 28) / 44 * 100, glyph: "\u{F004C}", move: v => resize(28 + v * 0.44) },
@@ -295,14 +307,19 @@ PanelWindow {
     // tell dwl where the icons are (at rest). sync() does it at once: a window minimised right after it opened
     // must find its icon, or the genie goes to the middle. The timer repeats it once the Dock has settled.
     Timer { id: places; interval: 450; onTriggered: { const at = dock.tellPlaces(); if (dock.screen === Quickshell.screens[0]) dock.remember(at) } }
+    // several Docks: each tells only for the windows on its display; a minimised one keeps the place it went to
+    function mine(t) { return s.docks.length < 2 || t.screens.some(d => d.name === dock.screen.name) }
+    readonly property string where: { if (s.docks.length < 2) return ""; let r = ""; for (const t of ToplevelManager.toplevels.values) r += t.screens.map(d => d.name).join("+") + ","; return r }
+    onWhereChanged: Qt.callLater(tellPlaces)
     function tellPlaces() {
+        if (!dock.screen) return {};
         let total = 0; for (let i = 0; i < tiles.count; i++) if (!tiles.get(i).gone) total += dock.restW(tiles.get(i).key);
         let x = (dock.width - total) / 2; const at = {};
         for (let i = 0; i < tiles.count; i++) {
             const k = tiles.get(i).key; if (tiles.get(i).gone) continue;
             const y = dock.hiding ? dock.height - dock.size : dock.height - dock.gap - dock.pillH + dock.pad;
             const px = Math.round(x + 3), w = dock.wins[k] ?? [];
-            for (const t of w) { t.setRectangle(dock, Qt.rect(px, y, dock.size, dock.size)) }
+            for (const t of w) if (dock.mine(t)) t.setRectangle(dock, Qt.rect(px, y, dock.size, dock.size));
             at[k] = [dock.screen.x + px, dock.screen.y + dock.screen.height - dock.height + y];
             x += dock.restW(k);
         }

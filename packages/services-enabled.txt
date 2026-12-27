@@ -2,6 +2,7 @@ cachyos-iw-set-regdomain.path
 deep-idle.service
 earlyoom.service
 fstrim.timer
+greetd.service
 iwd.service
 man-db.timer
 paccache.timer
