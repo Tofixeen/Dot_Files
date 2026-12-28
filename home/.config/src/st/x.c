@@ -144,7 +144,7 @@ typedef struct {
 
 static inline ushort sixd_to_16bit(int);
 static int xmakeglyphfontspecs(XftGlyphFontSpec *, const Glyph *, int, int, int);
-static void xdrawglyphfontspecs(const XftGlyphFontSpec *, Glyph, int, int, int);
+static void xdrawglyphfontspecs(const XftGlyphFontSpec *, Glyph, const Glyph *, int, int, int);
 static void xdrawglyph(Glyph, int, int);
 static void xclear(int, int, int, int);
 static int xgeommasktogravity(int);
@@ -163,6 +163,11 @@ static void xunloadfont(Font *);
 static void xunloadfonts(void);
 static void xsetenv(void);
 static void xseturgency(int);
+static int bidicol(int, int);
+static int bidicell(int, int, Glyph *);
+static XftFont *rtlfontfor(Rune, int);
+static void rtlfontunload(void);
+static void drawmarks(const Glyph *, int, int, int, Color *);
 static int evcol(XEvent *);
 static int evrow(XEvent *);
 
@@ -361,7 +366,7 @@ evcol(XEvent *e)
 {
 	int x = e->xbutton.x - borderpx;
 	LIMIT(x, 0, win.tw - 1);
-	return x / win.cw;
+	return bidicol(x / win.cw, evrow(e));
 }
 
 int
@@ -893,7 +898,7 @@ xloadcols(void)
 
 	dc.col[defaultbg].color.alpha = (unsigned short)(0xffff * alpha);
 	dc.col[defaultbg].pixel &= 0x00FFFFFF;
-	dc.col[defaultbg].pixel |= (unsigned char)(0xff * alpha) << 24;
+	dc.col[defaultbg].pixel |= (uint)(0xff * alpha) << 24;
 	loaded = 1;
 }
 
@@ -902,6 +907,7 @@ static void
 loadtheme(void)
 {
 	char path[4096], hex[8];
+	static char own[LEN(colorname)][8];
 	int i;
 	FILE *f;
 
@@ -910,7 +916,7 @@ loadtheme(void)
 		return;
 	while (fscanf(f, "%d %7s", &i, hex) == 2)
 		if (BETWEEN(i, 0, (int)LEN(colorname) - 1))
-			colorname[i] = xstrdup(hex);
+			colorname[i] = strcpy(own[i], hex);
 	fclose(f);
 }
 
@@ -935,6 +941,8 @@ xsetcolorname(int x, const char *name)
 	if (!BETWEEN(x, 0, dc.collen - 1))
 		return 1;
 
+	if (!name) /* back to the colour of the present wallpaper */
+		loadtheme();
 	if (!xloadcolor(x, name, &ncolor))
 		return 1;
 
@@ -944,7 +952,7 @@ xsetcolorname(int x, const char *name)
 	if (x == defaultbg) {
 		dc.col[defaultbg].color.alpha = (unsigned short)(0xffff * alpha);
 		dc.col[defaultbg].pixel &= 0x00FFFFFF;
-		dc.col[defaultbg].pixel |= (unsigned char)(0xff * alpha) << 24;
+		dc.col[defaultbg].pixel |= (uint)(0xff * alpha) << 24;
 	}
 
 	return 0;
@@ -1170,6 +1178,7 @@ xunloadfonts(void)
 	/* Free the loaded fonts in the font cache.  */
 	while (frclen > 0)
 		XftFontClose(xw.dpy, frc[--frclen].font);
+	rtlfontunload();
 
 	xunloadfont(&dc.font);
 	xunloadfont(&dc.bfont);
@@ -1373,7 +1382,8 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 	FcPattern *fcpattern, *fontpattern;
 	FcFontSet *fcsets[] = { NULL };
 	FcCharSet *fccharset;
-	int i, f, numspecs = 0;
+	XftFont *rtl;
+	int i, f, dx, numspecs = 0;
 
 	for (i = 0, xp = winx, yp = winy + font->ascent; i < len; ++i) {
 		/* Fetch rune and mode for current glyph. */
@@ -1401,6 +1411,27 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 				frcflags = FRC_BOLD;
 			}
 			yp = winy + font->ascent;
+		}
+
+		dx = 0;
+		if (ISHALF(rune)) {
+			dx = rune & HALFL ? win.cw / 2 : win.cw / 2 - win.cw;
+			/* already drawn together with the left half */
+			if (rune & HALFR && i > 0 && !ATTRCMP(glyphs[i-1], glyphs[i])
+					&& glyphs[i-1].u == (rune ^ HALFR ^ HALFL))
+				rune = ' ', dx = 0;
+			rune &= ~(HALFL|HALFR);
+		}
+
+		/* Joined letters need a font made for cells. */
+		if (ISRTL(rune) && (rtl = rtlfontfor(rune, mode))) {
+			specs[numspecs].font = rtl;
+			specs[numspecs].glyph = XftCharIndex(xw.dpy, rtl, rune);
+			specs[numspecs].x = (short)(xp + dx);
+			specs[numspecs].y = (short)yp;
+			xp += runewidth;
+			numspecs++;
+			continue;
 		}
 
 		/* Lookup character index with default font. */
@@ -1492,7 +1523,7 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 }
 
 void
-xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, int y)
+xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, const Glyph *cells, int len, int x, int y)
 {
 	int charlen = len * ((base.mode & ATTR_WIDE) ? 2 : 1);
 	int winx = borderpx + x * win.cw, winy = borderpx + y * win.ch,
@@ -1610,6 +1641,7 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 
 	/* Render the glyphs. */
 	XftDrawGlyphFontSpec(xw.draw, fg, specs, len);
+	drawmarks(cells, MIN(charlen, win.tw / win.cw - x), x, y, fg);
 
 	/* Render underline and strikethrough. */
 	if (base.mode & ATTR_UNDERLINE) {
@@ -1633,7 +1665,8 @@ xdrawglyph(Glyph g, int x, int y)
 	XftGlyphFontSpec spec;
 
 	numspecs = xmakeglyphfontspecs(&spec, &g, 1, x, y);
-	xdrawglyphfontspecs(&spec, g, numspecs, x, y);
+	Glyph cells[2] = { g, { .mode = ATTR_WDUMMY } };
+	xdrawglyphfontspecs(&spec, g, cells, numspecs, x, y);
 }
 
 void
@@ -1646,6 +1679,7 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 	/* remove the old cursor */
 	if (selected(ox, oy))
 		og.mode ^= ATTR_REVERSE;
+	ox = bidicell(ox, oy, &og);
 	xdrawglyph(og, ox, oy);
 
 	if (IS_SET(MODE_HIDE))
@@ -1678,6 +1712,7 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 	}
 
 	/* draw the new one */
+	cx = bidicell(cx, cy, &g);
 	if (IS_SET(MODE_FOCUSED)) {
 		switch (win.cursor) {
 		case 7: /* st extension */
@@ -1775,25 +1810,32 @@ xstartdraw(void)
 
 #include "imgmarks.h"
 #include "image.c"
+#include "bidi.c"
 
 void
 xdrawline(Line line, int x1, int y1, int x2)
 {
-	int i, x, ox, numspecs;
+	int i, x, ox, numspecs, rtl;
 	Glyph base, new;
 	XftGlyphFontSpec *specs = xw.specbuf;
 
 	paintedrow(y1);
+	if ((rtl = bidiline(line, y1, x2)))
+		line = bvis;
+	for (x = x1; rtl && x < x2; x++) {
+		if (bvis[x].mode != ATTR_WDUMMY && selected(bv2l[x], y1))
+			bvis[x].mode ^= ATTR_REVERSE;
+	}
 	numspecs = xmakeglyphfontspecs(specs, &line[x1], x2 - x1, x1, y1);
 	i = ox = 0;
 	for (x = x1; x < x2 && i < numspecs; x++) {
 		new = line[x];
 		if (new.mode == ATTR_WDUMMY)
 			continue;
-		if (selected(x, y1))
+		if (!rtl && selected(x, y1))
 			new.mode ^= ATTR_REVERSE;
 		if (i > 0 && ATTRCMP(base, new)) {
-			xdrawglyphfontspecs(specs, base, i, ox, y1);
+			xdrawglyphfontspecs(specs, base, &line[ox], i, ox, y1);
 			specs += i;
 			numspecs -= i;
 			i = 0;
@@ -1805,7 +1847,7 @@ xdrawline(Line line, int x1, int y1, int x2)
 		i++;
 	}
 	if (i > 0)
-		xdrawglyphfontspecs(specs, base, i, ox, y1);
+		xdrawglyphfontspecs(specs, base, &line[ox], i, ox, y1);
 	imgdrawline(line, x1, y1, x2);
 }
 
@@ -1839,7 +1881,7 @@ xximspot(int x, int y)
 	if (xw.ime.xic == NULL)
 		return;
 
-	xw.ime.spot.x = borderpx + x * win.cw;
+	xw.ime.spot.x = borderpx + bidicell(x, y, NULL) * win.cw;
 	xw.ime.spot.y = borderpx + (y + 1) * win.ch;
 
 	XSetICValues(xw.ime.xic, XNPreeditAttributes, xw.ime.spotlist, NULL);
@@ -1893,7 +1935,10 @@ xsetcursor(int cursor)
 void
 xseturgency(int add)
 {
-	XWMHints *h = XGetWMHints(xw.dpy, xw.win);
+	XWMHints *h;
+
+	if (!(h = XGetWMHints(xw.dpy, xw.win)))
+		return;
 
 	MODBIT(h->flags, add, XUrgencyHint);
 	XSetWMHints(xw.dpy, xw.win, h);

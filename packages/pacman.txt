@@ -259,7 +259,6 @@ texinfo
 throttled
 tldr
 tlp
-tlp-pd
 tlpui
 tmon
 tmux

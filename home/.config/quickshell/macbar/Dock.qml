@@ -481,7 +481,10 @@ PanelWindow {
         anchors.fill: parent
         onPositionChanged: e => dock.mx = e.x
         onDropped: e => {
-            const f = (e.urls ?? []).map(String).filter(u => u.startsWith("file://")).map(u => decodeURIComponent(u.slice(7)));
+            const app = e.formats.includes("application/x-macbar-app") ? e.getDataAsString("application/x-macbar-app") : "";   // from Spotlight
+            if (app) { if (dock.entry(app) && !dock.pins.includes(app)) dock.keep(app, true); e.accept(Qt.CopyAction); return }
+            const own = e.formats.includes("application/x-macbar-file") ? e.getDataAsString("application/x-macbar-file") : "";
+            const f = own ? [own] : (e.urls ?? []).map(String).filter(u => u.startsWith("file://")).map(u => decodeURIComponent(u.slice(7)));
             const i = dock.tileAt(e.x), k = i < 0 ? "" : tiles.get(i).key;
             if (!f.length || ["", "sep", "launchpad", "settings", "downloads", "st"].includes(k)) return;
             if (k === "trash") Quickshell.execDetached(["gio", "trash", "--"].concat(f)); else dock.launch(k, f);

@@ -6,6 +6,7 @@ import Quickshell.Wayland
 // Spotlight, macOS Tahoe style: a search capsule with four round section buttons beside it.
 // Typing or choosing a section merges the buttons into the capsule and opens the results below.
 // Sections: apps, files, actions (menu items and switches), clip; "emoji" comes from the Edit menu.
+// A row can be dragged into any window: files, apps (onto the Dock), clipboard entries, emoji, results.
 // Nothing runs while it is closed.
 Scope {
     id: sp
@@ -28,7 +29,48 @@ Scope {
     property var use: ({})              // how often each app was started
     readonly property int rowH: 44
 
+    // ---------- dragging a row out ----------
+    // While something is dragged, Spotlight is invisible and lets the pointer through, but stays open:
+    // the drag belongs to its window. `take` = what is being picked up, until its content is ready.
+    property bool dragging: false
+    property var take: null
+    function url(f) { return "file://" + f.split("/").map(encodeURIComponent).join("/") }
+    function pick(r) {   // button pressed on a row: clipboard entries are only previews, so fetch the whole content now
+        const g = r.drag; take = null; clipD.running = false;
+        if (!g) return;
+        take = { r: r, mime: null, moved: false }; chip.r = r;   // its icon loads until the drag starts
+        if (g.file) take.mime = { "text/uri-list": url(g.file) + "\r\n", "text/plain": g.file, "application/x-macbar-file": g.file };   // the last one for the Dock: Qt programs ask the masked document portal for files and get none
+        else if (g.app) take.mime = { "application/x-macbar-app": g.app };
+        else if (g.link) take.mime = { "text/uri-list": g.link + "\r\n", "text/plain": g.link };
+        else if (g.text) take.mime = { "text/plain": g.text };
+        else if (g.clip) {
+            const img = g.img ? (g.img.match(/\b(png|jpe?g|gif|webp|bmp|tiff)\b/) || ["png"])[0] : "";
+            clipD.img = img !== "";
+            clipD.command = img ? ["sh", "-c", 'd="$XDG_RUNTIME_DIR/spotlight"; mkdir -p "$d" && printf "%s" "$1" | cliphist decode > "$d/$2" && printf "%s" "$d/$2"', "clip", g.clip, "Clipboard " + parseInt(g.clip) + "." + img]
+                                : ["sh", "-c", 'printf "%s" "$1" | cliphist decode', "clip", g.clip];
+            clipD.running = true;
+        }
+    }
+    function lift() {    // the pointer moved far enough, and the content is there
+        const t = take;
+        if (!t || !t.moved || !t.mime || dragging) return;
+        const go = img => {
+            if (take !== t) return;      // let go in the meantime
+            take = null; dragging = true;
+            dragger.Drag.imageSource = img ? img.url : "";
+            dragger.Drag.mimeData = t.mime;
+            dragger.Drag.active = true;   // starts the drag; copy only: nobody may move or delete the original
+        };
+        if (!chip.grabToImage(go)) go(null);
+    }
+    Process { id: clipD; property bool img: false
+        stdout: StdioCollector { onStreamFinished: {
+            if (!sp.take || !sp.take.r.drag.clip || !text) return;
+            sp.take.mime = clipD.img ? { "text/uri-list": sp.url(text) + "\r\n" } : { "text/plain": text };
+            sp.lift() } } }
+
     onOpenChanged: {
+        take = null;
         bar.confirm = "";
         if (!open) { input.text = ""; files = []; clips = []; calc = ""; bins = []; emoji = []; return }
         if (bar.active === "cc") s.ccOpen = false; else if (bar.active !== "") bar.closeMenu();
@@ -94,7 +136,7 @@ Scope {
             if (v) a.push({ e: e, v: v + 4 * Math.log2(1 + (use[e.id] || 0)) });
         }
         return a.sort((x, y) => y.v - x.v || x.e.name.localeCompare(y.e.name)).map(x => ({ t: x.e.name, d: x.e.genericName || "Application",
-            icon: Quickshell.iconPath(x.e.icon, "application-x-executable"), run: () => start(x.e) }));
+            icon: Quickshell.iconPath(x.e.icon, "application-x-executable"), run: () => start(x.e), drag: { app: x.e.id } }));
     }
     function start(e) {
         const u = Object.assign({}, use); u[e.id] = (u[e.id] || 0) + 1; use = u; useF.setText(JSON.stringify(u));
@@ -103,7 +145,7 @@ Scope {
     function file(f) {
         const dir = f.endsWith("/");
         return { t: bar.base(f), d: f.replace(s.home, "~").replace(/\/[^\/]*\/?$/, ""), g: dir ? "\u{F0256}" : "\u{F0224}",
-                 run: () => Quickshell.execDetached(["xdg-open", f]),
+                 drag: { file: f }, run: () => Quickshell.execDetached(["xdg-open", f]),
                  alt: () => Quickshell.execDetached(["xdg-open", f.replace(/\/[^\/]*\/?$/, "") || "/"]) };
     }
     function sw(name, on, fn) { return { t: "Turn " + name + (on ? " Off" : " On"), d: "Control", g: "\u{F0521}", run: fn } }
@@ -117,14 +159,14 @@ Scope {
         const c = x => x.toLowerCase().replace(/[‑\-\s…]/g, "");
         return l ? a.filter(x => c(x.t).includes(c(l))) : a;
     }
-    function shell(cmd) { return { t: cmd, d: "Run in Terminal", g: "\u{F018D}",
+    function shell(cmd) { return { t: cmd, d: "Run in Terminal", g: "\u{F018D}", drag: { text: cmd },
         run: () => Quickshell.execDetached(["setsid", "-f", "st", "-e", "sh", "-c", cmd + "; echo; exec \"${SHELL:-sh}\""]),
         alt: () => Quickshell.execDetached(["sh", "-c", cmd]) } }
     function copy(txt) { Quickshell.execDetached(["wl-copy", "--", txt]) }
     // into the text field in use, in any program: Shift+Insert pastes the primary selection in terminals and the clipboard elsewhere
     // (paste-key, not wtype: X11 programs read wtype's Insert as Escape)
     function paste(txt) { Quickshell.execDetached(["sh", "-c", 'wl-copy -- "$1"; wl-copy -p -- "$1"; sleep 0.1; exec "$HOME/.local/bin/paste-key"', "paste", txt]) }
-    function web(w) { return { t: "Search the Web for “" + w + "”", d: "DuckDuckGo", g: "\u{F059F}",
+    function web(w) { return { t: "Search the Web for “" + w + "”", d: "DuckDuckGo", g: "\u{F059F}", drag: { link: "https://duckduckgo.com/?q=" + encodeURIComponent(w) },
         run: () => Quickshell.execDetached(["xdg-open", "https://duckduckgo.com/?q=" + encodeURIComponent(w)]) } }
     readonly property var results: {
         if (!open || !expanded) return [];
@@ -133,14 +175,14 @@ Scope {
         if (mode === "files") return (q.length > 1 ? files : bar.recent).map(file);
         if (mode === "clip") return clips.filter(c => c.toLowerCase().includes(l)).slice(0, 200).map(c => {
             const x = c.slice(c.indexOf("\t") + 1), img = x.match(/^\[\[ binary data (.*) \]\]$/);
-            return { t: img ? "Image" : x.trim(), d: img ? img[1] : "", g: img ? "\u{F02E9}" : "\u{F018F}",
+            return { t: img ? "Image" : x.trim(), d: img ? img[1] : "", g: img ? "\u{F02E9}" : "\u{F018F}", drag: { clip: c, img: img ? img[1] : "" },
                      run: () => Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | cliphist decode | wl-copy", "clip", c]) } });
         if (mode === "emoji") return emoji.filter(e => l.split(" ").every(w => e[1].includes(w))).slice(0, 200)
-            .map(e => ({ t: e[1], d: "Paste", big: e[0], run: () => paste(e[0]), alt: () => copy(e[0]) }));
+            .map(e => ({ t: e[1], d: "Paste", big: e[0], drag: { text: e[0] }, run: () => paste(e[0]), alt: () => copy(e[0]) }));
         if (q.startsWith("?")) return q.length > 1 ? [web(q.slice(1).trim())] : [];
         const r = [];
         const sum = calc;   // calc is cleared before the action runs
-        if (sum) r.push({ t: sum, d: "Copy result", g: "\u{F00EC}", run: () => copy(sum) });
+        if (sum) r.push({ t: sum, d: "Copy result", g: "\u{F00EC}", drag: { text: sum }, run: () => copy(sum) });
         r.push(...apps(l).slice(0, 5));
         if (l.length > 1) r.push(...actions(l).slice(0, 4));
         r.push(...files.slice(0, 6).map(file));
@@ -151,11 +193,15 @@ Scope {
         r.push(web(q));
         return r;
     }
-    onResultsChanged: if (hi >= results.length) hi = Math.max(0, results.length - 1)
+    // the rows on screen: they stand still while one is held, or a new status value would rebuild them and end the press
+    property var shown: []
+    function settle() { if (!take) shown = results }
+    onTakeChanged: if (!take) Qt.callLater(settle)
+    onResultsChanged: { settle(); if (hi >= results.length) hi = Math.max(0, results.length - 1) }
     function step(d) { if (results.length) hi = (hi + d + results.length) % results.length }
     // act once the keyboard is back with the focused window: some actions send keys to it
     function fire(i, other) {
-        const r = results[i]; if (!r) return;
+        const r = shown[i]; if (!r) return;
         const f = other && r.alt ? r.alt : r.run;
         if (r.keep) { f(); return }     // "Restart…" asks for a second Return
         close(); act.fn = f; act.restart();
@@ -167,7 +213,7 @@ Scope {
 
     // ---------- windows ----------
     PanelWindow {   // a click anywhere else closes it
-        screen: sp.screen; visible: sp.open
+        screen: sp.screen; visible: sp.open && !sp.dragging
         anchors { top: true; bottom: true; left: true; right: true }
         margins.top: sp.bar.height
         color: "transparent"; exclusionMode: ExclusionMode.Ignore
@@ -182,11 +228,29 @@ Scope {
         implicitWidth: 696; implicitHeight: sp.expanded ? 60 + 8 * sp.rowH + 28 : 76
         WlrLayershell.namespace: "rofi"            // dwl's live glass
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: visible && !sp.dragging ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        mask: sp.dragging ? nowhere : null
+        Region { id: nowhere }
         MouseArea { anchors.fill: parent; onPressed: sp.close() }   // the clear space around the glass
+        Item {   // not a row: those come and go with the results
+            id: dragger
+            Drag.dragType: Drag.Automatic; Drag.supportedActions: Qt.CopyAction; Drag.proposedAction: Qt.CopyAction
+            Drag.hotSpot: Qt.point(24, 18)
+            Drag.onDragFinished: { sp.dragging = false; sp.close() }
+        }
+        Rectangle {   // the picture under the pointer; kept outside the window, hidden it would lose its icon
+            id: chip
+            property var r: ({})
+            y: -100; height: 36; width: 52 + chipT.width; radius: 12; color: Theme.deep
+            Image { x: 10; width: 24; height: 24; anchors.verticalCenter: parent.verticalCenter; visible: !!chip.r.icon; sourceSize: Qt.size(56, 56); source: chip.r.icon ?? "" }
+            Text { x: 10; width: 24; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter; color: "white"
+                text: chip.r.big ?? chip.r.g ?? ""; font.family: chip.r.big ? emojiFont.name || "Noto Color Emoji" : Theme.sym; font.pixelSize: 19 }
+            Text { id: chipT; x: 42; width: Math.min(implicitWidth, 260); anchors.verticalCenter: parent.verticalCenter; color: "white"
+                text: chip.r.t ?? ""; textFormat: Text.PlainText; maximumLineCount: 1; elide: Text.ElideRight; font.family: Theme.font; font.pixelSize: 14 }
+        }
 
         Item {   // capsule, and the results in the same piece of glass
-            id: box; x: 8; y: 8; height: 60 + (sp.expanded ? list.height + 10 : 0)
+            id: box; visible: !sp.dragging; x: 8; y: 8; height: 60 + (sp.expanded ? list.height + 10 : 0)
             width: sp.expanded ? 680 : 680 - 4 * 70
             Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             MouseArea { anchors.fill: parent }
@@ -222,7 +286,7 @@ Scope {
             ListView {
                 id: list; x: 10; y: 65; width: parent.width - 20; clip: true
                 height: Math.max(1, Math.min(8, count)) * sp.rowH
-                visible: sp.expanded; model: sp.results; currentIndex: sp.hi
+                visible: sp.expanded; model: sp.shown; currentIndex: sp.hi
                 boundsBehavior: Flickable.StopAtBounds; highlightMoveDuration: 0
                 delegate: Rectangle {
                     id: row
@@ -241,8 +305,15 @@ Scope {
                         width: Math.min(implicitWidth, 280); textFormat: Text.PlainText; elide: Text.ElideMiddle
                         text: row.modelData.d; color: row.lit ? "white" : Theme.panel.dim; font.family: Theme.font; font.pixelSize: 12 }
                     MouseArea { anchors.fill: parent; hoverEnabled: true
-                        onPositionChanged: sp.hi = row.index          // not onEntered: rows moving under a resting pointer must not select
-                        onClicked: m => sp.fire(row.index, m.modifiers & Qt.ControlModifier) }
+                        preventStealing: true; property real px; property real py
+                        onPressed: m => { px = m.x; py = m.y; sp.pick(row.modelData) }
+                        onReleased: sp.take = null
+                        onCanceled: sp.take = null
+                        onPositionChanged: m => {
+                            if (!pressed) { sp.hi = row.index; return }   // not onEntered: rows moving under a resting pointer must not select
+                            if (sp.take && !sp.take.moved && Math.hypot(m.x - px, m.y - py) > 8) { sp.take.moved = true; sp.lift() }
+                        }
+                        onClicked: m => { if (!sp.dragging && Math.hypot(m.x - px, m.y - py) <= 8) sp.fire(row.index, m.modifiers & Qt.ControlModifier) } }
                 }
             }
         }
@@ -255,7 +326,7 @@ Scope {
                 width: 60; height: 60; y: 8
                 x: sp.expanded ? 628 : 8 + 400 + 10 + index * 70
                 opacity: sp.expanded ? 0 : 1; scale: sp.expanded ? 0.6 : tm.pressed ? 0.94 : 1
-                visible: opacity > 0
+                visible: opacity > 0 && !sp.dragging
                 Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 Behavior on opacity { NumberAnimation { duration: 130 } }
                 Behavior on scale { NumberAnimation { duration: 150 } }

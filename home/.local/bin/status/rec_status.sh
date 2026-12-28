@@ -11,7 +11,7 @@ show() {
 rec=0
 # Screen: portal screencast streams (OBS, Discord, browsers...) -> list consumers of xdpw nodes
 dump=$(pw-dump 2>/dev/null)
-xdpw_ids=$(jq -r '.[]|select(.type=="PipeWire:Interface:Node")|select((.info.props."application.process.binary"=="xdg-desktop-portal-wlr") or ((.info.props."node.name"//"")|startswith("xdpw")))|.id' <<<"$dump")
+xdpw_ids=$(jq -r '.[]|select(.type=="PipeWire:Interface:Node")|select(.info.props|(."application.process.binary"=="xdg-desktop-portal-wlr") or (."node.name"//""|test("^(xdpw|xdg-desktop-portal-)")) or (."media.name"//""|startswith("xdpw-stream")))|.id' <<<"$dump")
 screen_apps=""
 if [[ -n $xdpw_ids ]]; then
   rec=1
@@ -81,7 +81,8 @@ while :; do
     case $k in
       added:|removed:|changed:) ev=$k ;;
       id:) id=$v; [[ $ev == removed: && -n ${node[$id]} ]] && { unset "node[$id]"; dirty=1; } ;;
-      type:) [[ $ev == added: && $v == PipeWire:Interface:Node ]] && { node[$id]=1; dirty=1; } ;;
+      # links too: they tell which program receives the picture
+      type:) [[ $ev == added: && $v == PipeWire:Interface:@(Node|Link) ]] && { node[$id]=1; dirty=1; } ;;
     esac
     read -r -t 0 -u 3 && continue            # drain what is already queued
     [[ $dirty = 1 ]] || continue

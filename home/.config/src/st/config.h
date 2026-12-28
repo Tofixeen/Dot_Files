@@ -6,6 +6,13 @@
  * font: see http://freedesktop.org/software/fontconfig/fontconfig-user.html
  */
 static char *font = "ShureTechMono Nerd Font Mono:size=12:antialias=true:autohint=true";
+
+/* right-to-left text (Arabic ...): 0 off, 1 reordered but every line starts at
+ * the left, 2 Arabic lines also start at the right (not in full-screen programs) */
+static int bidi = 2;
+/* a fixed-width font that has the joined letters */
+static char *rtlfont = "DejaVu Sans Mono:antialias=true";
+
 static int borderpx = 16;
 
 /*

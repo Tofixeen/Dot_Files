@@ -617,11 +617,12 @@ getsel(void)
 	char *str, *ptr;
 	int y, bufsize, lastx, linelen;
 	const Glyph *gp, *last;
+	const Rune *m;
 
 	if (sel.ob.x == -1)
 		return NULL;
 
-	bufsize = (term.col+1) * (sel.ne.y-sel.nb.y+1) * UTF_SIZ;
+	bufsize = (term.col+1) * (sel.ne.y-sel.nb.y+1) * UTF_SIZ * (MARKMAX+1);
 	ptr = str = xmalloc(bufsize);
 
 	/* append every set & selected glyph to the selection */
@@ -647,6 +648,8 @@ getsel(void)
 				continue;
 
 			ptr += utf8encode(ISIMAGE(gp->u) ? ' ' : gp->u, ptr);
+			for (m = tmarks(gp->mark); *m; m++)
+				ptr += utf8encode(*m, ptr);
 		}
 
 		/*
@@ -742,19 +745,24 @@ execsh(char *cmd, char **args)
 void
 sigchld(int a)
 {
-	int stat;
+	int stat, olderrno;
 	pid_t p;
 
-	if ((p = waitpid(pid, &stat, WNOHANG)) < 0)
-		die("waiting for pid %hd failed: %s\n", pid, strerror(errno));
+	olderrno = errno;
+	do {
+		p = waitpid(pid, &stat, WNOHANG);
+	} while (p < 0 && errno == EINTR);
 
-	if (pid != p)
+	if (p < 0)
+		_exit(1);
+
+	if (pid != p) {
+		errno = olderrno;
 		return;
+	}
 
-	if (WIFEXITED(stat) && WEXITSTATUS(stat))
-		die("child exited with status %d\n", WEXITSTATUS(stat));
-	else if (WIFSIGNALED(stat))
-		die("child terminated due to signal %d\n", WTERMSIG(stat));
+	if ((WIFEXITED(stat) && WEXITSTATUS(stat)) || WIFSIGNALED(stat))
+		_exit(1);
 	_exit(0);
 }
 
@@ -997,6 +1005,9 @@ void
 tsetdirt(int top, int bot)
 {
 	int i;
+
+	if (term.row <= 0)
+		return;
 
 	LIMIT(top, 0, term.row-1);
 	LIMIT(bot, 0, term.row-1);
@@ -1292,6 +1303,67 @@ tmoveto(int x, int y)
 	term.c.y = LIMIT(y, miny, maxy);
 }
 
+/* Combining characters have no cell of their own. The cell of their letter holds
+ * a number, which stands for one combination of them in this table. */
+static Rune (*marktab)[MARKMAX + 1];
+static int nmarktab;
+
+const Rune *
+tmarks(ushort id)
+{
+	static const Rune none[1];
+
+	return id && id < nmarktab ? marktab[id] : none;
+}
+
+static ushort
+markadd(ushort id, Rune u)
+{
+	Rune seq[MARKMAX + 1] = { 0 };
+	const Rune *m;
+	int i, n = 0;
+
+	for (m = tmarks(id); *m; m++)
+		seq[n++] = *m;
+	if (n == MARKMAX)
+		return id;
+	seq[n] = u;
+	for (i = 1; i < nmarktab; i++) {
+		if (!memcmp(marktab[i], seq, sizeof(seq)))
+			return i;
+	}
+	if (nmarktab >= 4096)
+		return id;
+	if (nmarktab % 64 == 0)
+		marktab = xrealloc(marktab, (nmarktab + 64) * sizeof(*marktab));
+	if (!nmarktab)
+		memset(marktab[nmarktab++], 0, sizeof(*marktab));
+	memcpy(marktab[nmarktab], seq, sizeof(seq));
+	return nmarktab++;
+}
+
+/* row y of the view */
+const Glyph *
+tviewline(int y, int *len)
+{
+	*len = term.col;
+	return BETWEEN(y, 0, term.row - 1) ? TLINE(y) : NULL;
+}
+
+/* first row of the wrapped line that row y of the view belongs to */
+const Glyph *
+tparagraph(int y)
+{
+	int n;
+
+	y -= term.scr;
+	for (n = 0; n < 200 && y > -term.histn; n++, y--) {
+		if (!(SLINE(y-1)[term.col-1].mode & ATTR_WRAP))
+			break;
+	}
+	return SLINE(y);
+}
+
 void
 tsetchar(Rune u, const Glyph *attr, int x, int y)
 {
@@ -1319,8 +1391,10 @@ tsetchar(Rune u, const Glyph *attr, int x, int y)
 			term.line[y][x+1].mode &= ~ATTR_WDUMMY;
 		}
 	} else if (term.line[y][x].mode & ATTR_WDUMMY) {
-		term.line[y][x-1].u = ' ';
-		term.line[y][x-1].mode &= ~ATTR_WIDE;
+		if (x > 0) {
+			term.line[y][x-1].u = ' ';
+			term.line[y][x-1].mode &= ~ATTR_WIDE;
+		}
 	}
 
 	term.dirty[y] = 1;
@@ -1353,6 +1427,7 @@ tclearregion(int x1, int y1, int x2, int y2)
 			gp->fg = term.c.attr.fg;
 			gp->bg = term.c.attr.bg;
 			gp->mode = 0;
+			gp->mark = 0;
 			gp->u = ' ';
 		}
 	}
@@ -1528,15 +1603,21 @@ tsetattr(const int *attr, int l)
 			if ((idx = tdefcolor(attr, &i, l)) >= 0)
 				term.c.attr.fg = idx;
 			break;
-		case 39:
+		case 39: /* set foreground color to default */
 			term.c.attr.fg = defaultfg;
 			break;
 		case 48:
 			if ((idx = tdefcolor(attr, &i, l)) >= 0)
 				term.c.attr.bg = idx;
 			break;
-		case 49:
+		case 49: /* set background color to default */
 			term.c.attr.bg = defaultbg;
+			break;
+		case 58:
+			/* This starts a sequence to change the color of
+			 * "underline" pixels. We don't support that and
+			 * instead eat up a following "5;n" or "2;r;g;b". */
+			tdefcolor(attr, &i, l);
 			break;
 		default:
 			if (BETWEEN(attr[i], 30, 37)) {
@@ -1634,7 +1715,7 @@ tsetmode(int priv, int set, const int *args, int narg)
 			case 1006: /* 1006: extended reporting mode */
 				xsetmode(set, MODE_MOUSESGR);
 				break;
-			case 1034:
+			case 1034: /* 1034: enable 8-bit mode for keyboard input */
 				xsetmode(set, MODE_8BIT);
 				break;
 			case 1049: /* swap screen & set/restore cursor as xterm */
@@ -1642,8 +1723,8 @@ tsetmode(int priv, int set, const int *args, int narg)
 					break;
 				tcursor((set) ? CURSOR_SAVE : CURSOR_LOAD);
 				/* FALLTHROUGH */
-			case 47: /* swap screen */
-			case 1047:
+			case 47: /* swap screen buffer */
+			case 1047: /* swap screen buffer */
 				if (!allowaltscreen)
 					break;
 				alt = IS_SET(MODE_ALTSCREEN);
@@ -1656,7 +1737,7 @@ tsetmode(int priv, int set, const int *args, int narg)
 				if (*args != 1049)
 					break;
 				/* FALLTHROUGH */
-			case 1048:
+			case 1048: /* save/restore cursor (like DECSC/DECRC) */
 				tcursor((set) ? CURSOR_SAVE : CURSOR_LOAD);
 				break;
 			case 2004: /* 2004: bracketed paste mode */
@@ -2015,7 +2096,7 @@ strhandle(void)
 			if (narg > 1)
 				xsettitle(strescseq.args[1]);
 			return;
-		case 52:
+		case 52: /* manipulate selection data */
 			if (narg > 2 && allowwindowops) {
 				dec = base64dec(strescseq.args[2]);
 				if (dec) {
@@ -2026,9 +2107,9 @@ strhandle(void)
 				}
 			}
 			return;
-		case 10:
-		case 11:
-		case 12:
+		case 10: /* set dynamic VT100 text foreground color */
+		case 11: /* set dynamic VT100 text background color */
+		case 12: /* set dynamic text cursor color */
 			if (narg < 2)
 				break;
 			p = strescseq.args[1];
@@ -2066,6 +2147,19 @@ strhandle(void)
 				 * TODO if defaultbg color is changed, borders
 				 * are dirty
 				 */
+				tfulldirt();
+			}
+			return;
+		case 110: /* reset dynamic VT100 text foreground color */
+		case 111: /* reset dynamic VT100 text background color */
+		case 112: /* reset dynamic text cursor color */
+			if (narg != 1)
+				break;
+			if ((j = par - 110) < 0 || j >= LEN(osc_table))
+				break; /* shouldn't be possible */
+			if (xsetcolorname(osc_table[j].idx, NULL)) {
+				fprintf(stderr, "erresc: %s color not found\n", osc_table[j].str);
+			} else {
 				tfulldirt();
 			}
 			return;
@@ -2197,12 +2291,16 @@ tdumpline(int n)
 {
 	char buf[UTF_SIZ];
 	const Glyph *bp, *end;
+	const Rune *m;
 
 	bp = &term.line[n][0];
 	end = &bp[MIN(tlinelen(n), term.col) - 1];
 	if (bp != end || bp->u != ' ') {
-		for ( ; bp <= end; ++bp)
+		for ( ; bp <= end; ++bp) {
 			tprinter(buf, utf8encode(bp->u, buf));
+			for (m = tmarks(bp->mark); *m; m++)
+				tprinter(buf, utf8encode(*m, buf));
+		}
 	}
 	tprinter("\n", 1);
 }
@@ -2451,6 +2549,7 @@ eschandle(uchar ascii)
 		resettitle();
 		xloadcols();
 		xsetmode(0, MODE_HIDE);
+		xsetmode(0, MODE_BRCKTPASTE);
 		break;
 	case '=': /* DECPAM -- Application keypad */
 		xsetmode(1, MODE_APPKEYPAD);
@@ -2602,6 +2701,17 @@ check_control_code:
 		}
 	}
 	marks = 0;
+	if (width == 0 && u != IMGCHAR) { /* belongs to the character before it */
+		int x = term.c.x - !(term.c.state & CURSOR_WRAPNEXT);
+		if (x > 0 && term.line[term.c.y][x].mode & ATTR_WDUMMY)
+			x--;
+		if (x >= 0 && !ISIMAGE(term.line[term.c.y][x].u)) {
+			gp = &term.line[term.c.y][x];
+			gp->mark = markadd(gp->mark, u);
+			term.dirty[term.c.y] = 1;
+		}
+		return;
+	}
 	if (u == IMGCHAR) {
 		marks = width = 1;
 	}
@@ -2647,6 +2757,7 @@ check_control_code:
 			}
 			gp[1].u = '\0';
 			gp[1].mode = ATTR_WDUMMY;
+			gp[1].mark = 0;
 		}
 	}
 	if (term.c.x+width < term.col) {
@@ -2827,9 +2938,9 @@ draw(void)
 	/* adjust cursor position */
 	LIMIT(term.ocx, 0, term.col-1);
 	LIMIT(term.ocy, 0, term.row-1);
-	if (term.line[term.ocy][term.ocx].mode & ATTR_WDUMMY)
+	if (term.ocx > 0 && (term.line[term.ocy][term.ocx].mode & ATTR_WDUMMY))
 		term.ocx--;
-	if (term.line[term.c.y][cx].mode & ATTR_WDUMMY)
+	if (cx > 0 && (term.line[term.c.y][cx].mode & ATTR_WDUMMY))
 		cx--;
 
 	drawregion(0, 0, term.col, term.row);

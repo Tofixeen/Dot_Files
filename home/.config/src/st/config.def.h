@@ -6,6 +6,13 @@
  * font: see http://freedesktop.org/software/fontconfig/fontconfig-user.html
  */
 static char *font = "Liberation Mono:pixelsize=15:antialias=true:autohint=true";
+
+/* right-to-left text (Arabic ...): 0 off, 1 reordered but every line starts at
+ * the left, 2 Arabic lines also start at the right (not in full-screen programs) */
+static int bidi = 2;
+/* a fixed-width font that has the joined letters */
+static char *rtlfont = "DejaVu Sans Mono:antialias=true";
+
 static int borderpx = 0;
 
 /*
@@ -91,7 +98,7 @@ char *termname = "st-256color";
  *
  *	stty tabs
  */
-unsigned int tabspaces = 8;
+unsigned int tabspaces = 8; /* must be > 0 */
 
 /* bg opacity */
 float alpha = 0.85;

@@ -63,6 +63,7 @@ typedef uint_least32_t Rune;
 typedef struct {
 	Rune u;           /* character code */
 	ushort mode;      /* attribute flags */
+	ushort mark;      /* combining characters on it, see tmarks() */
 	uint32_t fg;      /* foreground  */
 	uint32_t bg;      /* background  */
 } Glyph;
@@ -75,6 +76,17 @@ typedef Glyph *Line;
 #define ISIMAGE(u)   ((u) & 0x80000000u)
 #define IMGROW(u)    ((int)((u) >> 12 & 0xfff))
 #define IMGCOL(u)    ((int)((u) & 0xfff))
+
+/* letters written from right to left */
+#define ISRTL(u)     ((u) >= 0x0590 && (BETWEEN(u, 0x0590, 0x08ff) \
+			|| BETWEEN(u, 0xfb1d, 0xfdff) || BETWEEN(u, 0xfe70, 0xfefe) \
+			|| BETWEEN(u, 0x10800, 0x10fff) || BETWEEN(u, 0x1e800, 0x1efff)))
+#define MARKMAX      4 /* combining characters kept per cell */
+
+/* a shape drawn in the middle of two cells: what its left and right cell hold */
+#define HALFL 0x40000000u
+#define HALFR 0x20000000u
+#define ISHALF(u) (!ISIMAGE(u) && (u) & (HALFL|HALFR))
 
 typedef union {
 	int i;
@@ -89,6 +101,9 @@ void redraw(void);
 void draw(void);
 
 int tisaltscreen(void);
+const Glyph *tviewline(int, int *);
+const Glyph *tparagraph(int);
+const Rune *tmarks(ushort);
 void kscrolldown(const Arg *);
 void kscrollup(const Arg *);
 void printscreen(const Arg *);

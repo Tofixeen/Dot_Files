@@ -1,0 +1,5 @@
+#!/bin/sh
+# Undo of 2026-12-28: dragging rows out of Spotlight, and dropping apps from it onto the Dock.
+B="$HOME/.local/share/config-history/macbar.pre-spotdrag"; D="$HOME/.config/quickshell/macbar"
+[ -s "$B/Spotlight.qml" ] && [ -s "$B/Dock.qml" ] || { echo "Backup missing. Nothing was changed."; exit 1; }
+cp -p "$B/Spotlight.qml" "$B/Dock.qml" "$D/" && touch "$D/shell.qml"

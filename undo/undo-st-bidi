@@ -1,0 +1,9 @@
+#!/bin/sh
+# Undo of 2026-12-28: right-to-left text in st and the update to 0.9.3. Open a new terminal afterwards.
+set -e
+B="$HOME/.local/share/config-history/st-pre-bidi"; D="$HOME/.config/src/st"
+[ -s "$B/st.bin" ] && [ -s "$B/st.c" ] || { echo "Backup missing. Nothing was changed."; exit 1; }
+cp "$B"/*.c "$B"/*.h "$B/config.mk" "$B/Makefile" "$D/"; rm -f "$D/bidi.c"
+git -C "$D" reset -q --mixed "$(cat "$B/base-commit")" || true
+cp "$B/st.bin" "$HOME/.local/bin/.st.new" && mv "$HOME/.local/bin/.st.new" "$HOME/.local/bin/st"
+echo "Done. New terminals use the old st."
