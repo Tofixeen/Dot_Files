@@ -1,0 +1,8 @@
+#!/bin/sh
+# Undo of 2026-12-28: a fixed default wallpaper on battery (~/.config/wallpaper-battery).
+set -e
+B=$HOME/.local/share/config-history/battwall-pre/wallpaper-cycle
+[ -s "$B" ] || { echo "Backup missing: $B. Nothing was changed."; exit 1; }
+cp "$B" "$HOME/.local/bin/look/.wc.new"; mv "$HOME/.local/bin/look/.wc.new" "$HOME/.local/bin/look/wallpaper-cycle"
+rm -f "$HOME/.config/wallpaper-battery"
+echo "Done, from the next login."

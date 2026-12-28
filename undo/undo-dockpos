@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-28 22:30: Dock at the left or right ("Position on Screen"). Before undo-dwl-limits.
+# The Dock changes at once; log out and in again for dwl.
+set -e
+B="$HOME/.local/share/config-history/dockpos-pre"; Q="$HOME/.config/quickshell/macbar"; D="$HOME/.config/src/dwl"; L="$HOME/.local/bin"
+for f in Dock.qml DockFan.qml DockPeek.qml dwl.c space.h genie.h dwl.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/dwl.c" "$B/space.h" "$B/genie.h" "$D/"
+cp "$B/dwl.bin" "$L/.dwl.new" && chmod 755 "$L/.dwl.new" && mv "$L/.dwl.new" "$L/dwl"
+cp "$B/DockFan.qml" "$B/DockPeek.qml" "$B/Dock.qml" "$Q/"
+echo "Done. Log out and in again to finish."

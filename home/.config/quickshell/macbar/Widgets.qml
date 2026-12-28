@@ -256,7 +256,7 @@ Scope {
                                 }
                             }
                         }
-                        MouseArea { anchors.fill: parent; onClicked: { w.s.widgetsOpen = false; w.s.run("st -e btop") } }
+                        MouseArea { anchors.fill: parent; onClicked: { w.s.widgetsOpen = false; w.s.run(w.s.toolTerm + "-e btop") } }
                     }
                 }
             }

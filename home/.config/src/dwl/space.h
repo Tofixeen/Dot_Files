@@ -354,12 +354,31 @@ spacestep(Monitor *m, double now)
 }
 
 static int
+atdockedge(Monitor *m)
+{
+	/* Is the pointer at the screen edge of the Dock? That is the bottom, or the
+	 * side where its layer surface, as high as the screen, is anchored. */
+	LayerSurface *l;
+	uint32_t a;
+
+	wl_list_for_each(l, &m->layers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], link) {
+		a = l->layer_surface->current.anchor;
+		if (!l->mapped || !layeris(l, docklayer) || !(a & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP))
+			continue;
+		if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT)
+			return cursor->x < m->m.x + edgewidth(m, WLR_DIRECTION_LEFT);
+		return cursor->x >= m->m.x + m->m.width - edgewidth(m, WLR_DIRECTION_RIGHT);
+	}
+	return cursor->y >= m->m.y + m->m.height - edgewidth(m, WLR_DIRECTION_DOWN);
+}
+
+static int
 overdock(Monitor *m)
 {
 	LayerSurface *l = NULL;
 
 	xytonode(cursor->x, cursor->y, NULL, NULL, &l, NULL, NULL);
-	return cursor->y >= m->m.y + m->m.height - 1 || panelup(m) || (l && layeris(l, docklayer));
+	return atdockedge(m) || panelup(m) || (l && layeris(l, docklayer));
 }
 
 static int
@@ -381,7 +400,7 @@ static int
 spaceedge(void)
 {
 	/* The pointer moved: the top edge brings the menu bar and the title bar, the
-	 * bottom edge the Dock. Returns 1 if other things may be under it now. */
+	 * edge of the Dock the Dock. Returns 1 if other things may be under it now. */
 	Monitor *m = xytomon(cursor->x, cursor->y);
 	Client *c = locked ? NULL : spaceshown(m);
 	int was = topup, on = 0;
@@ -399,7 +418,7 @@ spaceedge(void)
 		if (titlepeek)
 			spacebar(titlepeek->mon);
 	}
-	if (c && !m->dockup && cursor->y >= m->m.y + m->m.height - edgewidth(m, WLR_DIRECTION_DOWN)) {
+	if (c && !m->dockup && atdockedge(m)) {
 		m->dockup = 1;
 		wl_event_source_timer_update(m->docktimer, dockms);
 		spacetop();

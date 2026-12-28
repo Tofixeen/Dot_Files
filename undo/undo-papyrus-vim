@@ -1,0 +1,11 @@
+#!/bin/sh
+# Undo of 2026-12-28: vim keys (as in sioyek) in Papyrus. Takes effect the next time Papyrus starts.
+# Your marks and bookmarks stay in ~/.local/state/papyrus-vim.
+set -e
+app="$HOME/.local/opt/papyrus/Papyrus"
+[ -x "$app" ] || { echo "Papyrus is missing: $app. Nothing was changed."; exit 1; }
+ln -sfn "$app" "$HOME/.local/bin/papyrus"
+sed -i "s|^Exec=.*|Exec=$app %F|" "$HOME/.local/share/applications/papyrus.desktop"
+rm -f "$HOME/.local/bin/apps/papyrus"
+rm -rf "$HOME/.local/share/papyrus-vim"
+echo "Done."

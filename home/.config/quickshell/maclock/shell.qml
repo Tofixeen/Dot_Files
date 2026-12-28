@@ -17,8 +17,11 @@ ShellRoot {
     property bool busy: false
     property int fails: 0
     readonly property bool login: false // the login screen uses the same Face.qml
-    // from upower, which tells about changes by itself: no program has to run every minute
-    readonly property string batt: UPower.displayDevice?.isLaptopBattery ? Math.round(UPower.displayDevice.percentage * 100) + "" : ""
+    // The bar's battery_status keeps the corrected level here (the gauge of BAT1 is wrong); upower if it is missing
+    property string level: ""
+    FileView { path: root.home + "/.local/state/macbar/battery"; watchChanges: true; printErrors: false
+        onFileChanged: reload(); onLoaded: { const n = parseInt(text()); root.level = n >= 0 && n <= 100 ? n + "" : "" } }
+    readonly property string batt: !UPower.displayDevice?.isLaptopBattery ? "" : level || Math.round(UPower.displayDevice.percentage * 100) + ""
     readonly property bool charging: !UPower.onBattery
     readonly property var player: Mpris.players.values.find(p => p.isPlaying) ?? Mpris.players.values.find(p => p.trackTitle) ?? null
     property string news: ""            // "2 new notifications · Discord"

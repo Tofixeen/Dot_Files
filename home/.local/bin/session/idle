@@ -1,0 +1,9 @@
+#!/bin/sh
+# Lock after 10 min, screen off a minute later, always lock before sleep. Started by autostart.sh and refresh.
+# screen-power, not "wlr-randr --off": that one removes the screen, and the lock screen with it
+exec swayidle -w \
+	timeout 600 '/home/tofix/.local/bin/lock.sh' \
+	timeout 660 '/home/tofix/.local/bin/screen-power off' resume '/home/tofix/.local/bin/screen-power on' \
+	before-sleep '/home/tofix/.local/bin/lock.sh' \
+	after-resume '/home/tofix/.local/bin/screen-power on; qs -c maclock ipc call lock refresh' \
+	lock '/home/tofix/.local/bin/lock.sh'

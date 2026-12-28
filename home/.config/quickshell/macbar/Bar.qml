@@ -31,9 +31,9 @@ PanelWindow {
         for (const m of mods) a.push("-m", m);
         Quickshell.execDetached(a);
     }
-    function term(title, cmd) { s.run("setsid -f st -T '" + title + "' -e bash -c \"" + cmd + "; echo; read -rsn1 -p 'press any key to close'\"") }
+    function term(title, cmd) { s.run("setsid -f " + s.toolTerm + "-T '" + title + "' -e bash -c \"" + cmd + "; echo; read -rsn1 -p 'press any key to close'\"") }
     function appName(a) {
-        const names = { "st-256color": "Terminal", "st": "Terminal", "spterm": "Terminal", "spfm": "Files", "org.pwmt.zathura": "Zathura", "foot": "Terminal", "org.gnome.Nautilus": "Files", "code-oss": "Code" };
+        const names = { "st-256color": "Terminal", "st": "Terminal", "spterm": "Terminal", "barpopterm": "Terminal", "spfm": "Files", "org.pwmt.zathura": "Zathura", "foot": "Terminal", "org.gnome.Nautilus": "Files", "code-oss": "Code" };
         if (!a) return "Finder";
         if (names[a]) return names[a];
         const e = DesktopEntries.heuristicLookup(a);   // the name the app gives itself
@@ -101,7 +101,7 @@ PanelWindow {
         command: ["sh", "-c", "grep -o 'href=\"file://[^\"]*\"' \"$HOME/.local/share/recently-used.xbel\" 2>/dev/null | sed 's/^href=\"file:\\/\\///; s/\"$//' | tac | awk '!seen[$0]++' | head -12"]
         stdout: StdioCollector { onStreamFinished: bar.recent = text.split("\n").filter(l => l).map(l => { try { return decodeURIComponent(l) } catch (e) { return l } }) } }
     property var hungry: null            // battery menu: apps that use much energy now, null = still measuring
-    Process { id: hungryProc; command: [bar.s.st + "energy_apps"]
+    Process { id: hungryProc; command: [bar.s.toolTerm + "energy_apps"]
         stdout: StdioCollector { onStreamFinished: bar.hungry = text.split("\n").filter(l => l).map(l => { const i = l.indexOf(" "); return { pct: +l.slice(0, i), name: l.slice(i + 1) } }) } }
     Process { id: procsProc
         command: ["sh", "-c", "ps -u \"$USER\" -o pid=,rss=,comm= --sort=-rss | awk '$2 > 20000 && $3 !~ /^(dwl|Xwayland|qs|quickshell|pipewire|wireplumber|pipewire-pulse|systemd|dbus-.*|sh|bash|zsh)$/' | head -10"]
@@ -245,7 +245,7 @@ PanelWindow {
         { info: "Process " + p.pid + (p.mb ? "  ·  " + p.mb + " MB" : "") },
         { text: "Quit", action: () => exec("kill", p.pid) },
         { text: "Force Quit", danger: true, action: () => exec("kill", "-9", p.pid) },
-        { sep: true }, copyRow("Process ID", p.pid), { text: "Open Activity Monitor", action: () => s.run("st -e btop") } ] }
+        { sep: true }, copyRow("Process ID", p.pid), { text: "Open Activity Monitor", action: () => s.run(s.toolTerm + "-e btop") } ] }
     function wifiCtx(n) {
         const N = s.wifiNet_, a = [{ info: (n.sec === "open" ? "No password" : n.sec === "8021x" ? "Company network" : "Secured") + "  ·  " + (["", "Weak", "Fair", "Good", "Strong"][Math.min(4, n.bars)] || "Weak") + " signal" }, { sep: true }];
         if (n.on) a.push({ text: "Disconnect", bold: true, action: () => N.disconnect() }, { text: "Reconnect", action: () => N.rejoin(n) });
@@ -316,7 +316,7 @@ PanelWindow {
         command: ["sh", "-c", "top -b -n 2 -d 0.8 -o %CPU -u \"$(id -u)\" -w 200 | awk '/^top/ { n++ } n == 2 && $1 ~ /^[0-9]+$/ && $9 >= 1 && $12 !~ /^(dwl|Xwayland|qs|quickshell|top|pipewire.*|wireplumber|systemd|dbus-.*)$/ { p = $1; c = $9; $1=$2=$3=$4=$5=$6=$7=$8=$9=$10=$11=\"\"; sub(/^ +/, \"\"); print p, c, $0 }' | head -6"]
         stdout: StdioCollector { onStreamFinished: bar.busy = text.split("\n").filter(l => l).map(l => { const f = l.split(" "); return { pid: f[0], pct: Math.round(+f[1]), name: f.slice(2).join(" ") } }) } }
     function procRows(list, right) { return list === null ? [{ info: "Measuring…" }] : !list.length ? [{ info: "Nothing to show" }]
-        : list.map(p => ({ text: p.name, right: right(p), action: () => s.run("st -e btop"), ctx: () => procCtx(p) })) }
+        : list.map(p => ({ text: p.name, right: right(p), action: () => s.run(s.toolTerm + "-e btop"), ctx: () => procCtx(p) })) }
     // ---- volume of each window that plays sound (Sound menu) ----
     readonly property var streams: Pipewire.nodes.values.filter(n => n.isStream && n.isSink && n.audio)
     PwObjectTracker { objects: bar.streams }   // names and volumes are only known for tracked nodes
@@ -337,13 +337,27 @@ PanelWindow {
         }
         for (const id in all) {
             const g = all[id], vol = Math.max(...g.nodes.map(n => n.audio.volume)), off = g.nodes.every(n => n.audio.muted);
-            a.push({ volume: Math.min(100, Math.round(vol * 100)), muted: off, title: g.title, icon: K.builtin[g.key] || K.entry(g.key) ? K.iconOf(g.key) : "",
+            a.push({ volume: Math.round(vol * 100), max: 153, muted: off,   // 153 % = +11 dB, as far as pavucontrol goes
+                      title: g.title, icon: K.builtin[g.key] || K.entry(g.key) ? K.iconOf(g.key) : "",
                      move: v => { for (const n of g.nodes) { if (!n.audio) continue; n.audio.muted = false; n.audio.volume = Math.round(v) / 100 } },
                      mute: () => { for (const n of g.nodes) if (n.audio) n.audio.muted = !off },
                      ctx: () => streamCtx(g, off, g.win) });
         }
-        return a.length ? a : [{ info: "No windows are playing sound" }];
+        a.push(systemRow());
+        return a;
     }
+    // messages and bells have no stream while they are silent: the sound server keeps their volume (helper/system-sounds)
+    property int sysVol: 100
+    property bool sysMuted: false
+    function systemRow() {
+        const set = v => { sysVol = Math.round(v); sysMuted = false; sysT.restart() };
+        const mute = () => { sysMuted = !sysMuted; exec(s.sc + "system-sounds", sysMuted ? "mute" : "unmute") };
+        return { volume: sysVol, max: 153, muted: sysMuted, title: "System Sounds", icon: "", move: set, mute: mute,
+                 ctx: () => [{ text: sysMuted ? "Unmute" : "Mute", action: mute }, { text: "Volume", sub: levels(set) }] };
+    }
+    Timer { id: sysT; interval: 120; onTriggered: bar.exec(s.sc + "system-sounds", String(bar.sysVol)) }   // not at every pixel of a drag
+    Process { id: sysP; command: [s.sc + "system-sounds"]; running: bar.active === "sound"   // read when the menu opens
+        stdout: StdioCollector { onStreamFinished: { const f = text.trim().split(" "); if (f.length === 2) { bar.sysVol = +f[0]; bar.sysMuted = f[1] === "1" } } } }
     function inputRows() {   // microphones, for the Sound and Microphone menus
         const def = Pipewire.defaultAudioSource, a = [{ sep: true }, { header: "Input" }];
         for (const n of Pipewire.nodes.values)
@@ -391,8 +405,8 @@ PanelWindow {
                 { text: "RAPL Cap Status", action: () => term("rapl-cap", "systemctl status rapl-cap.service --no-pager; journalctl -u rapl-cap -n 30 --no-pager") },
                 { text: "Throttled Status", action: () => term("throttled", "systemctl status throttled.service --no-pager; journalctl -u throttled -n 30 --no-pager") },
                 { sep: true },
-                { text: "Edit TLP Config", action: () => S.run("setsid -f st -T 'edit tlp' -e sudoedit /etc/tlp.d/01-power.conf") },
-                { text: "Edit Throttled Config", action: () => S.run("setsid -f st -T 'edit throttled' -e sudoedit /etc/throttled.conf") },
+                { text: "Edit TLP Config", action: () => S.run("setsid -f " + S.toolTerm + "-T 'edit tlp' -e sudoedit /etc/tlp.d/01-power.conf") },
+                { text: "Edit Throttled Config", action: () => S.run("setsid -f " + S.toolTerm + "-T 'edit throttled' -e sudoedit /etc/throttled.conf") },
                 { text: "View rapl-cap Script", action: () => term("rapl-cap script", "less /usr/local/bin/rapl-cap") } ] },
             { sep: true },
             { text: "Sleep", action: () => S.run("systemctl suspend") },
@@ -529,8 +543,8 @@ PanelWindow {
         case "play": {
             const p = player, a = [{ switchRow: "Now Playing", title: true, right: p ? p.identity : "" }, { sep: true }];
             if (!p) return a.concat([{ info: "Nothing is playing" }, { sep: true },
-                { text: "Spotify", right: "⌘S", action: () => S.run("st -e ncspot") },
-                { text: "Music", right: "⌘⇧S", action: () => S.run("st -e sh -c 'systemctl --user start mpd; exec rmpc'") }]);
+                { text: "Spotify", right: "⌘S", action: () => S.run(S.toolTerm + "-e ncspot") },
+                { text: "Music", right: "⌘⇧S", action: () => S.run(S.toolTerm + "-e sh -c 'systemctl --user start mpd; exec rmpc'") }]);
             a.push({ info: "<b>" + plain(p.trackTitle || p.identity) + "</b>" + (p.trackArtist ? "<br>" + plain(p.trackArtist) : ""), ctx: () => [
                     { text: "Show " + (p.identity || "Player"), bold: true, disabled: !p.canRaise, action: () => p.raise() },
                     { sep: true }, copyRow("Title", p.trackTitle), copyRow("Artist", p.trackArtist), copyRow("Link", p.metadata["xesam:url"]),
@@ -610,29 +624,29 @@ PanelWindow {
         case "cpu": return [
             { header: "CPU   " + S.cpu_.text }, { info: Theme.pango(S.cpu_.tip), mono: true },
             { sep: true }, { header: "Busiest Now" }, ...procRows(busy, p => p.pct + "%"),
-            { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run("st -e btop") } ];
+            { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run(S.toolTerm + "-e btop") } ];
         case "temp": return [
             { header: "Temperature   " + S.temp_.text }, { info: Theme.pango(S.temp_.tip) },
-            { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run("st -e btop") } ];
+            { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run(S.toolTerm + "-e btop") } ];
         case "ram": return [
             { header: "Memory   " + S.ram_.text }, { info: Theme.pango(S.ram_.tip) },
             { sep: true }, { header: "Most Memory" }, ...procRows(procs.slice(0, 6), p => p.mb + " MB"),
-            { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run("st -e btop") } ];
+            { sep: true }, { text: "Open Activity Monitor (btop)", action: () => S.run(S.toolTerm + "-e btop") } ];
         case "gpu": return [
             { header: "GPU   " + S.gpu_.text }, { info: Theme.pango(S.gpu_.tip) },
-            { sep: true }, { text: "Open GPU Monitor (intel_gpu_top)", action: () => S.run("st -e $HOME/.local/bin/gpu-monitor") } ];
+            { sep: true }, { text: "Open GPU Monitor (intel_gpu_top)", action: () => S.run(S.toolTerm + "-e $HOME/.local/bin/gpu-monitor") } ];
         case "stats": return [
             { header: "Activity" },
-            { text: "CPU", glyph: "\u{F0EE0}", right: S.cpu_.text, disabled: false, action: () => S.run("st -e btop") },
-            { text: "Temperature", glyph: "\u{F050F}", right: S.temp_.text, action: () => S.run("st -e btop") },
-            { text: "Memory", glyph: "\u{F035B}", right: S.ram_.text, action: () => S.run("st -e btop") },
-            { text: "GPU", glyph: "\u{F08AE}", right: S.gpu_.text, action: () => S.run("st -e btop") },
+            { text: "CPU", glyph: "\u{F0EE0}", right: S.cpu_.text, disabled: false, action: () => S.run(S.toolTerm + "-e btop") },
+            { text: "Temperature", glyph: "\u{F050F}", right: S.temp_.text, action: () => S.run(S.toolTerm + "-e btop") },
+            { text: "Memory", glyph: "\u{F035B}", right: S.ram_.text, action: () => S.run(S.toolTerm + "-e btop") },
+            { text: "GPU", glyph: "\u{F08AE}", right: S.gpu_.text, action: () => S.run(S.toolTerm + "-e btop") },
             { sep: true },
             { info: Theme.pango(S.cpu_.tip), mono: true },
             { sep: true },
             { info: Theme.pango(S.temp_.tip) },
             { sep: true },
-            { text: "Open Activity Monitor (btop)", action: () => S.run("st -e btop") },
+            { text: "Open Activity Monitor (btop)", action: () => S.run(S.toolTerm + "-e btop") },
         ];
         case "inkpane": return [
             { switchRow: "Inkpane", on: false, action: () => { bar.pop.visible = false; S.run(S.sc + "inkpane-ctl.sh toggle") } },
@@ -678,7 +692,7 @@ PanelWindow {
             const a = [
                 { switchRow: "Sound", on: !S.volMuted, action: () => { if (S.sink) S.sink.muted = !S.sink.muted } },
                 { slider: S.volMuted ? 0 : S.volPct, glyph: volGlyph, move: v => S.setVol(Math.round(v)), ctx: () => levels(v => S.setVol(v)) },
-                { sep: true }, { header: "Windows" }, ...windowRows(),
+                { sep: true }, { header: "Volume of Each Source" }, ...windowRows(),
                 { sep: true }, { header: "Output" },
             ];
             const def = Pipewire.defaultAudioSink;
@@ -724,7 +738,7 @@ PanelWindow {
                     { text: "Power Status (TLP)", action: () => term("TLP status", "doas tlp-stat -s -b -p | less -R") },
                     { text: "RAPL Cap Status", action: () => term("rapl-cap", "systemctl status rapl-cap.service --no-pager; journalctl -u rapl-cap -n 30 --no-pager") },
                     { text: "Throttled Status", action: () => term("throttled", "systemctl status throttled.service --no-pager; journalctl -u throttled -n 30 --no-pager") },
-                    { text: "Powertop", action: () => S.run("st -e doas powertop") } ] },
+                    { text: "Powertop", action: () => S.run(S.toolTerm + "-e doas powertop") } ] },
                 { sep: true },
                 { text: "Lock Screen", action: () => S.run(S.sc + "lock.sh") },
                 { text: "Sleep", action: () => S.run("systemctl suspend") },
@@ -748,11 +762,11 @@ PanelWindow {
             }
             if (!charging) a.push({ sep: true }, { header: "Using Significant Energy" },
                 ...(!hungry ? [{ info: "Measuring…" }] : !hungry.length ? [{ info: "No Apps Using Significant Energy" }]
-                    : hungry.map(h => ({ text: appName(h.name), right: h.pct + "% CPU", action: () => S.run("st -e btop"), ctx: () => [
+                    : hungry.map(h => ({ text: appName(h.name), right: h.pct + "% CPU", action: () => S.run(S.toolTerm + "-e btop"), ctx: () => [
                         { text: "Quit", action: () => exec("sh", "-c", 'for p in $(pgrep -u "$(id -u)"); do e=$(readlink "/proc/$p/exe"); e=${e% (deleted)}; [ "${e##*/}" = "$1" ] && kill "$p"; done', "sh", h.name) },
-                        { sep: true }, { text: "Open Activity Monitor", action: () => S.run("st -e btop") }] }))));
+                        { sep: true }, { text: "Open Activity Monitor", action: () => S.run(S.toolTerm + "-e btop") }] }))));
             a.push({ sep: true },
-                   { text: "Open Powertop Monitor", action: () => S.run("st -e doas powertop") },
+                   { text: "Open Powertop Monitor", action: () => S.run(S.toolTerm + "-e doas powertop") },
                    { text: "Power Status (TLP)", action: () => term("TLP status", "doas tlp-stat -s -b -p | less -R") },
                    { sep: true },
                    { text: "Sleep", action: () => S.run("systemctl suspend") },
@@ -778,7 +792,7 @@ PanelWindow {
                                         action: () => { btScanning = true; S.run(mb + "bt-connect.sh scan"); btScanT.restart() } });
                 if (mine.length) a.push({ text: "Forget Device", sub: mine.map(d => ({ text: d.name, action: () => btRun("forget", d) })) });
             }
-            a.push({ sep: true }, { text: "Bluetooth in Terminal…", action: () => S.run("setsid -f $HOME/.local/bin/bt-tui") });
+            a.push({ sep: true }, { text: "Bluetooth in Terminal…", action: () => S.run("setsid -f $HOME/.local/bin/bt-tui " + S.toolTerm.slice(3)) });
             return a;
         }
         case "wifi": {

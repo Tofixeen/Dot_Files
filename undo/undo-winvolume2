@@ -1,0 +1,8 @@
+#!/bin/sh
+# Undo of 2026-12-28: sound sliders up to 153 %, System Sounds, floating terminals from bar and widgets.
+# Run this before undo-refresh and undo-winvolume.
+B=$HOME/.local/share/config-history/bar-pre-winvol2; L=$HOME/.config/quickshell/macbar
+for f in MacSlider MacMenu Bar Widgets Dock shell; do cp "$B/$f.qml" "$L/$f.qml" || exit 1; done
+cp "$B/appmenus.js" "$L/"; cp "$B/Makefile" "$L/helper/"; cp "$B/bt-tui" "$HOME/.local/bin/bluetooth/bt-tui"
+rm -f "$HOME/.local/bin/system-sounds" "$L/helper/system-sounds" "$L/helper/system-sounds.c"
+sleep 2; "$HOME/.local/bin/refresh"; echo "Done."

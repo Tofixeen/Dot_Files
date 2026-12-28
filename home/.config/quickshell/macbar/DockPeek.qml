@@ -17,7 +17,9 @@ PanelWindow {
     property var look: Theme.look(margins.left, screen.height - margins.bottom - height, width, height)
     visible: open
     anchors { left: true; bottom: true }
-    margins { left: Math.round(Math.max(6, Math.min(screen.width - width - 6, cx - width / 2))); bottom: Math.round(dock.gap + dock.pad + 6 + dock.size * dock.zoom) }
+    readonly property real off: dock.gap + dock.pad + 6 + dock.icon * dock.zoom   // beyond the grown icon
+    margins { left: Math.round(dock.pos === "left" ? off : dock.pos === "right" ? screen.width - off - width : Math.max(6, Math.min(screen.width - width - 6, cx - width / 2)))
+        bottom: Math.round(dock.vert ? Math.max(6, Math.min(screen.height - height - 34, screen.height - dock.oy - cx - height / 2)) : off) }
     implicitWidth: 320; implicitHeight: 34 + Math.min(10, list.length) * rowH + 8
     exclusionMode: ExclusionMode.Ignore; color: "transparent"
     WlrLayershell.namespace: "rofi"; WlrLayershell.layer: WlrLayer.Overlay

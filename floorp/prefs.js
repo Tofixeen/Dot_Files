@@ -60,4 +60,3 @@ user_pref("sidebar.main.tools", "opentabs,bookmarks,aichat,history,syncedtabs,pa
 user_pref("sidebar.visibility", "hide-on-close");
 user_pref("signon.firefoxRelay.feature", "disabled");
 user_pref("widget.gtk.overlay-scrollbars.enabled", false);
-user_pref("xpinstall.whitelist.required", false);

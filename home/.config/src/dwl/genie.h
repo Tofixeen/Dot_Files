@@ -15,13 +15,14 @@ struct Genie {
 	Client *c;
 	Monitor *mon;
 	int in; /* coming back */
+	int side; /* the Dock is at the left (-1), at the bottom (0) or at the right (1) */
 	double p, v; /* 0 = window in its place, 1 = gone; change per ms */
 	double last, waited; /* ms: time of the last frame, time spent waiting for the client */
 	double x, y, w, h; /* the flat window without its border */
 	double end, neck, neckx; /* where it goes: bottom edge, width and left edge */
 	double toend, toneck, toneckx; /* the same, once it has glided there */
 	struct wlr_box full; /* size of the client's picture, which part[] adds up to */
-	struct { struct wlr_scene_buffer *b; const struct wlr_buffer *shown; struct wlr_box box; } part[16];
+	struct { struct wlr_scene_buffer *b; const struct wlr_buffer *shown; struct wlr_box box; } part[64];
 	int n, top; /* top: height of the title bar */
 	const float *bcolor;
 	struct wlr_scene_tree *tree;
@@ -98,7 +99,13 @@ genietarget(Genie *g)
 
 	if (wlr_box_empty(i)) /* the Dock has not told yet, as after logging in */
 		dockplace(g->c);
+	g->side = 0;
 	if (wlr_box_intersection(&both, i, m)) {
+		/* The Dock is at the edge that the icon is closest to */
+		int left = i->x - m->x, right = m->x + m->width - i->x - i->width;
+		int down = m->y + m->height - i->y - i->height;
+
+		g->side = left < MIN(right, down) ? -1 : right < MIN(left, down) ? 1 : 0;
 		g->toend = i->y + i->height;
 		g->toneck = i->width;
 		g->toneckx = i->x;
@@ -239,6 +246,21 @@ geniedraw(Genie *g)
 			double x = g->x + (neckx - g->x) * bend;
 			double scale = (g->w + (neck - g->w) * bend) / g->full.width;
 
+			if (g->side) {
+				/* Dock at the left or right: the near edge runs ahead, the far one
+				 * follows, rows at the height of the icon first (icons are square) */
+				double at01 = MIN(1.0, MAX(0.0, (b->y + b->height * v) / g->full.height));
+				double s0 = g->y + g->h * at01, icony = end - neck + neck * at01;
+				double off = (s0 - (end - neck / 2)) / MAX(1.0, g->h);
+				double lag = MIN(1.0, off * off) * 0.15;
+				double near = smooth(g->p / (0.6 + lag)), far = smooth((g->p - 0.15 - lag) / (0.85 - lag));
+				double l = g->x + (neckx - g->x) * (g->side < 0 ? near : far);
+				double r1 = g->x + g->w + (neckx + neck - g->x - g->w) * (g->side < 0 ? far : near);
+
+				y = s0 + (icony - s0) * smooth(g->p);
+				x = l;
+				scale = MAX(1.0, r1 - l) / g->full.width;
+			}
 			r[k + 1] = (struct wlr_scene_mesh_row){.y = (float)y, .v = (float)v,
 				.left = (float)(x + b->x * scale),
 				.right = (float)(x + (b->x + b->width) * scale)};
@@ -258,7 +280,7 @@ geniedraw(Genie *g)
 		x0 = floor(x0 - room);
 		y0 = floor(r[0].y);
 		x1 = ceil(x1 + room);
-		y1 = MIN(MAX(end, ceil(bottom)), ceil(r[N + 1].y));
+		y1 = g->side ? ceil(r[N + 1].y) : MIN(MAX(end, ceil(bottom)), ceil(r[N + 1].y));
 		for (k = 0; k < N + 2; k++) {
 			r[k].y -= (float)y0;
 			r[k].left -= (float)x0;

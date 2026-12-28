@@ -1,144 +1,143 @@
+/* Battery level and time left for the bar, as one line of JSON.
+ *
+ * The gauge of BAT1 (external) is wrong: it counts down normally and then falls to 7% at once
+ * (from 33% on 2026-12-21, from 55% on 2026-12-28). So its percentage is not used while it runs. Instead:
+ *   discharging: energy used is counted, and pulled towards what the voltage says (table below,
+ *                measured from the discharges of 2026-12-21..28)
+ *   charging:    energy that goes in is counted
+ * BAT0 (internal) has a gauge that behaved well (seen down to 26%), so it is used as it is.
+ * Time left = usable energy / average power of the last minutes, not the power of this second.
+ *
+ * State is kept in ~/.local/state/macbar/battery ("percent" is its first number, the lock screen reads it).
+ * Tests: BAT_ROOT (instead of /sys/class/power_supply), BAT_STATE, BAT_NOW (seconds). */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
-static long read_long(const char *path) {
-    FILE *f = fopen(path, "r");
-    if (!f) return -1;
-    long v = -1;
-    if (fscanf(f, "%ld", &v) != 1) v = -1;
-    fclose(f);
-    return v;
+#define TAU_P 900.0    /* s, averaging of the power */
+#define TAU_V 600.0    /* s, how fast the voltage corrects the counted energy */
+#define R_INT 0.15     /* ohm, brings the voltage to what it would be at 5 W */
+#define CHARGE_EFF 0.9 /* part of the charged energy that comes out again */
+#define CAP1 21.0      /* Wh, what BAT1 really gives at "100%", until it is learned */
+
+typedef struct { int ok, pct, stop; double e, full, p, v; char st[32]; } Bat;
+typedef struct { double pct, t, real1, cap1, avgp, g1; int dis1; } State;
+
+static const char *root;
+
+static int rd(const char *b, const char *k, char *o, size_t n) {
+    char p[512]; snprintf(p, sizeof p, "%s/%s/%s", root, b, k);
+    FILE *f = fopen(p, "r"); o[0] = 0;
+    if (!f) return 0;
+    if (fgets(o, n, f)) o[strcspn(o, "\r\n")] = 0;
+    fclose(f); return o[0] != 0;
+}
+static double num(const char *b, const char *k, double def) {
+    char s[64]; return rd(b, k, s, sizeof s) ? atof(s) : def;
+}
+static Bat bat(const char *b) {
+    Bat x = {0};
+    x.full = num(b, "energy_full", 0) / 1e6;
+    x.ok = x.full > 0 && num(b, "present", 1) > 0;
+    if (!x.ok) { x.full = 0; strcpy(x.st, "Missing"); return x; }
+    x.e = num(b, "energy_now", 0) / 1e6;
+    x.p = fabs(num(b, "power_now", 0)) / 1e6;
+    x.v = num(b, "voltage_now", 0) / 1e6;
+    x.pct = (int)num(b, "capacity", 0);
+    x.stop = (int)num(b, "charge_control_end_threshold", 100);
+    if (x.stop < 1 || x.stop > 100) x.stop = 100;
+    rd(b, "status", x.st, sizeof x.st);
+    return x;
 }
 
-static void read_str(const char *path, char *buf, size_t sz) {
-    FILE *f = fopen(path, "r");
-    if (!f) { buf[0] = '\0'; return; }
-    if (fgets(buf, sz, f)) {
-        buf[strcspn(buf, "\r\n")] = '\0';
-    } else {
-        buf[0] = '\0';
-    }
-    fclose(f);
+/* Wh left in BAT1 at a voltage under a load of about 5 W. Above 11 V: a guess, no measurements there yet. */
+static double by_voltage(double v) {
+    static const double t[][2] = {{9.5, 0}, {9.95, 0.8}, {10.15, 2.2}, {10.27, 4.2}, {10.45, 7}, {10.57, 9.7},
+        {10.66, 12.9}, {10.76, 16}, {10.84, 18.9}, {11.0, 23.5}, {12.4, 48}};
+    int n = sizeof t / sizeof *t;
+    if (v <= t[0][0]) return 0;
+    for (int i = 1; i < n; i++)
+        if (v < t[i][0]) return t[i-1][1] + (v - t[i-1][0]) / (t[i][0] - t[i-1][0]) * (t[i][1] - t[i-1][1]);
+    return t[n-1][1];
 }
+static double clamp(double x, double lo, double hi) { return x < lo ? lo : x > hi ? hi : x; }
 
-int main(int argc, char *argv[]) {
-    long en0 = read_long("/sys/class/power_supply/BAT0/energy_now");
-    long en1 = read_long("/sys/class/power_supply/BAT1/energy_now");
-    long ef0 = read_long("/sys/class/power_supply/BAT0/energy_full");
-    long ef1 = read_long("/sys/class/power_supply/BAT1/energy_full");
-    long pw0 = read_long("/sys/class/power_supply/BAT0/power_now");
-    long pw1 = read_long("/sys/class/power_supply/BAT1/power_now");
-    long cur0 = read_long("/sys/class/power_supply/BAT0/current_now");
-    long cur1 = read_long("/sys/class/power_supply/BAT1/current_now");
-    long vol0 = read_long("/sys/class/power_supply/BAT0/voltage_now");
-    long vol1 = read_long("/sys/class/power_supply/BAT1/voltage_now");
-    long cap0 = read_long("/sys/class/power_supply/BAT0/capacity");
-    long cap1 = read_long("/sys/class/power_supply/BAT1/capacity");
+int main(void) {
+    root = getenv("BAT_ROOT"); if (!root) root = "/sys/class/power_supply";
+    char path[512], tmp[560];
+    const char *sp = getenv("BAT_STATE"), *home = getenv("HOME");
+    if (sp) snprintf(path, sizeof path, "%s", sp);
+    else snprintf(path, sizeof path, "%s/.local/state/macbar/battery", home ? home : "/tmp");
+    double now = getenv("BAT_NOW") ? atof(getenv("BAT_NOW")) : (double)time(NULL);
 
-    char st0[32] = {0}, st1[32] = {0};
-    read_str("/sys/class/power_supply/BAT0/status", st0, sizeof(st0));
-    read_str("/sys/class/power_supply/BAT1/status", st1, sizeof(st1));
+    Bat a = bat("BAT0"), b = bat("BAT1");
+    int dis1 = !strcmp(b.st, "Discharging"), chg1 = !strcmp(b.st, "Charging");
+    int dis = dis1 || !strcmp(a.st, "Discharging"), chg = chg1 || !strcmp(a.st, "Charging");
+    double p = a.p + b.p;
 
-    if (cap0 < 0) cap0 = 0;
-    if (cap1 < 0) cap1 = 0;
-    if (en0 < 0) en0 = 0;
-    if (en1 < 0) en1 = 0;
-    if (ef0 < 0) ef0 = 0;
-    if (ef1 < 0) ef1 = 0;
-    if (pw0 < 0) pw0 = 0;
-    if (pw1 < 0) pw1 = 0;
+    State s = {0}; FILE *f = fopen(path, "r");
+    int have = f && fscanf(f, "%lf %lf %lf %lf %lf %lf %d", &s.pct, &s.t, &s.real1, &s.cap1, &s.avgp, &s.g1, &s.dis1) == 7
+               && isfinite(s.real1) && isfinite(s.avgp) && s.cap1 > 1 && s.cap1 < 100 && s.t <= now + 60;
+    if (f) fclose(f);
+    double dt = have ? clamp(now - s.t, 0, 1e9) : 0;
+    if (!have) { s.cap1 = CAP1; s.avgp = 0; s.dis1 = 0; }
 
-    if (pw0 <= 0 && cur0 > 0 && vol0 > 0) pw0 = (cur0 * vol0) / 1000000;
-    if (pw1 <= 0 && cur1 > 0 && vol1 > 0) pw1 = (cur1 * vol1) / 1000000;
+    if (b.ok) {
+        double volt = by_voltage(b.v + R_INT * (b.v > 1 ? (b.p - 5) / b.v : 0));
+        if (!have) s.real1 = dis1 ? volt : b.pct / 100.0 * CAP1;
+        else if (dt > 180) {   /* asleep or off: only the change of the gauge is known */
+            double d = b.e - s.g1;
+            if (d > 0) s.real1 += d * (s.g1 < 4 ? 0.5 : 0.8);
+            else if (b.pct > 7) s.real1 += d;
+        } else if (dis1) s.real1 -= b.p * dt / 3600;
+        else if (chg1) s.real1 += b.p * dt / 3600 * CHARGE_EFF;
+        /* not in the first seconds of a discharge: the voltage is still falling from charging or rest */
+        if (dis1 && s.dis1 && have) s.real1 += (volt - s.real1) * (1 - exp(-fmin(dt, 180) / TAU_V));
+        if (b.pct <= 7 && !chg1) s.real1 = fmin(s.real1, b.pct * 0.05);   /* the gauge has fallen: it is empty */
+        s.real1 = clamp(s.real1, 0, b.full);
+        if (!dis1 && b.pct >= b.stop - 1 && b.pct >= 50 && s.real1 > 5)   /* charging is done: learn what fits in */
+            s.cap1 = s.real1 / (b.pct / 100.0);
+        if (s.real1 > s.cap1) s.cap1 = s.real1;
+    } else s.real1 = 0;
 
-    long e_total = en0 + en1;
-    long ef_total = ef0 + ef1;
-    long p_total = pw0 + pw1;
+    if (dis && p > 0.5) s.avgp = s.avgp > 0.5 && dt < 1800 ? s.avgp + (p - s.avgp) * (1 - exp(-dt / TAU_P))
+                              : s.avgp > 0.5 ? (s.avgp + p) / 2 : p;
+    double use = s.avgp > 0.5 ? s.avgp : 5.0;
 
-    int is_discharging = (strcmp(st0, "Discharging") == 0 || strcmp(st1, "Discharging") == 0);
-    int is_charging = (strcmp(st0, "Charging") == 0 || strcmp(st1, "Charging") == 0);
+    double cap1 = b.ok ? s.cap1 : 0, cap = a.full + cap1, e = a.e + s.real1;
+    int pct = cap > 0 ? (int)lround(clamp(100 * e / cap, 0, 100)) : 0;
+    int pct1 = cap1 > 0 ? (int)lround(clamp(100 * s.real1 / cap1, 0, 100)) : 0;
+    /* upower puts the laptop to sleep at 2% of what the gauges call full */
+    double left = fmax(0, e - 0.02 * (a.full + b.full));
+    int min = (int)(left / use * 60);
+    double need = fmax(0, a.full * a.stop / 100 - a.e) + (b.ok ? fmax(0, cap1 * b.stop / 100 - s.real1) : 0);
+    int fill = p > 0.5 ? (int)(need / p * 60) : 0;
 
-    /* Construct text for Waybar */
-    char text[96];
-    if (is_discharging && p_total > 0 && e_total > 0) {
-        long minutes = (e_total * 60) / p_total;
-        snprintf(text, sizeof(text), "%ld%% / %ld%% (%ldh%02ldm left)", cap0, cap1, minutes / 60, minutes % 60);
-    } else if (is_discharging && e_total > 0) {
-        long minutes = (e_total * 60) / 5000000;
-        snprintf(text, sizeof(text), "%ld%% / %ld%% (~%ldh%02ldm left)", cap0, cap1, minutes / 60, minutes % 60);
-    } else if (is_charging) {
-        long e_needed = (ef_total > e_total) ? (ef_total - e_total) : 0;
-        if (p_total > 0 && e_needed > 0) {
-            long minutes = (e_needed * 60) / p_total;
-            snprintf(text, sizeof(text), "%ld%% / %ld%% (+%ldh%02ldm to full)", cap0, cap1, minutes / 60, minutes % 60);
-        } else {
-            snprintf(text, sizeof(text), "%ld%% / %ld%% (+charging)", cap0, cap1);
-        }
-    } else {
-        /* On AC power */
-        if (e_total > 0) {
-            long minutes = (e_total * 60) / 5000000;
-            snprintf(text, sizeof(text), "%ld%% / %ld%% [AC] (~%ldh%02ldm)", cap0, cap1, minutes / 60, minutes % 60);
-        } else {
-            snprintf(text, sizeof(text), "%ld%% / %ld%% [AC]", cap0, cap1);
-        }
+    s.pct = pct; s.t = now; s.g1 = b.e; s.dis1 = dis1;
+    snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
+    if ((f = fopen(tmp, "w"))) {
+        int ok = fprintf(f, "%.0f %.0f %.4f %.3f %.3f %.3f %d\n", s.pct, s.t, s.real1, s.cap1, s.avgp, s.g1, s.dis1) > 0;
+        if (fclose(f) == 0 && ok) rename(tmp, path); else remove(tmp);
     }
 
-    /* Construct hover tooltip */
-    char tooltip[384];
-    if (is_charging) {
-        long e_needed = (ef_total > e_total) ? (ef_total - e_total) : 0;
-        if (p_total > 0 && e_needed > 0) {
-            long minutes = (e_needed * 60) / p_total;
-            snprintf(tooltip, sizeof(tooltip),
-                     "Charging: %ldh%02ldm remaining to full\\n"
-                     "Charge Rate: %.2f W\\n"
-                     "BAT0 (Internal): %ld%% [%s]\\n"
-                     "BAT1 (External): %ld%% [%s]",
-                     minutes / 60, minutes % 60,
-                     (double)p_total / 1000000.0,
-                     cap0, st0, cap1, st1);
-        } else {
-            snprintf(tooltip, sizeof(tooltip),
-                     "Charging\\n"
-                     "BAT0 (Internal): %ld%% [%s]\\n"
-                     "BAT1 (External): %ld%% [%s]",
-                     cap0, st0, cap1, st1);
-        }
-    } else if (is_discharging) {
-        if (p_total > 0 && e_total > 0) {
-            long minutes = (e_total * 60) / p_total;
-            snprintf(tooltip, sizeof(tooltip),
-                     "Discharging: %ldh%02ldm remaining\\n"
-                     "Discharge Rate: %.2f W\\n"
-                     "BAT0 (Internal): %ld%% [%s]\\n"
-                     "BAT1 (External): %ld%% [%s]",
-                     minutes / 60, minutes % 60,
-                     (double)p_total / 1000000.0,
-                     cap0, st0, cap1, st1);
-        } else {
-            long minutes = (e_total * 60) / 5000000;
-            snprintf(tooltip, sizeof(tooltip),
-                     "Discharging: ~%ldh%02ldm estimated\\n"
-                     "BAT0 (Internal): %ld%% [%s]\\n"
-                     "BAT1 (External): %ld%% [%s]",
-                     minutes / 60, minutes % 60,
-                     cap0, st0, cap1, st1);
-        }
+    char text[96], head[160], b1[96] = "";
+    if (dis) {
+        snprintf(text, sizeof text, "%d%% (%dh%02dm left)", pct, min / 60, min % 60);
+        snprintf(head, sizeof head, "Discharging: %dh%02dm remaining\\nDischarge Rate: %.2f W", min / 60, min % 60, p);
+    } else if (chg && fill > 0) {
+        snprintf(text, sizeof text, "%d%% (+%dh%02dm to full)", pct, fill / 60, fill % 60);
+        snprintf(head, sizeof head, "Charging: %dh%02dm remaining to full\\nCharge Rate: %.2f W", fill / 60, fill % 60, p);
+    } else if (chg) {
+        snprintf(text, sizeof text, "%d%% (+charging)", pct); snprintf(head, sizeof head, "Charging");
     } else {
-        long minutes = (e_total * 60) / 5000000;
-        snprintf(tooltip, sizeof(tooltip),
-                 "Power: On AC (Full / Idle)\\n"
-                 "Estimated runtime on battery: ~%ldh%02ldm\\n"
-                 "BAT0 (Internal): %ld%% [%s]\\n"
-                 "BAT1 (External): %ld%% [%s]",
-                 minutes / 60, minutes % 60,
-                 cap0, st0, cap1, st1);
+        snprintf(text, sizeof text, "%d%% [AC] (~%dh%02dm)", pct, min / 60, min % 60);
+        snprintf(head, sizeof head, "Power: On AC (Full / Idle)\\nEstimated runtime on battery: ~%dh%02dm", min / 60, min % 60);
     }
-
-    printf("{\"text\": \"%s\", \"tooltip\": \"%s\", \"class\": \"%s\"}\n",
-           text, tooltip, is_charging ? "charging" : (is_discharging ? "discharging" : "ac"));
-
+    if (b.ok) snprintf(b1, sizeof b1, "\\nBAT1 (External): %d%% [%s]", pct1, b.st);
+    printf("{\"text\": \"%s\", \"tooltip\": \"%s\\nBAT0 (Internal): %d%% [%s]%s\", \"class\": \"%s\"}\n",
+           text, head, a.pct, a.st, b1, chg ? "charging" : dis ? "discharging" : "ac");
     return 0;
 }

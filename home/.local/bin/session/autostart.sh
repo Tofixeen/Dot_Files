@@ -27,12 +27,8 @@ rfkill block bluetooth &
 # Writes the memory in use 90 s after login to ~/.local/state/bootmem.log
 /home/tofix/.local/bin/bootmem 90 &
 # Clipboard management
+# The history starts empty at each login; "cliphist wipe" can leave old text in the file, so the file goes. Limit: ~/.config/cliphist/config
+rm -f "$HOME/.cache/cliphist/db"
 wl-paste --watch cliphist store &
-# Idle: lock after 10 min, screen off a minute later, always lock before sleep.
-# screen-power, not "wlr-randr --off": that one removes the screen, and the lock screen with it
-swayidle -w \
-	timeout 600 '/home/tofix/.local/bin/lock.sh' \
-	timeout 660 '/home/tofix/.local/bin/screen-power off' resume '/home/tofix/.local/bin/screen-power on' \
-	before-sleep '/home/tofix/.local/bin/lock.sh' \
-	after-resume '/home/tofix/.local/bin/screen-power on; qs -c maclock ipc call lock refresh' \
-	lock '/home/tofix/.local/bin/lock.sh' &
+# Idle: lock, screen off, lock before sleep
+/home/tofix/.local/bin/idle &

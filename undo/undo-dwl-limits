@@ -1,0 +1,4 @@
+#!/bin/sh
+# dwl as before 2026-12-28 21:30 (Alt+Y without a screen crashed; animations copied at most 16 parts). Before undo-refresh
+B=$HOME/.local/share/config-history/dwl-pre-limits; D=$HOME/.config/src/dwl; L=$HOME/.local/bin
+cp "$B/dwl.c" "$B/genie.h" "$D/" && cp "$B/dwl.bin" "$L/dwl.new" && chmod 755 "$L/dwl.new" && mv "$L/dwl.new" "$L/dwl" && echo "Old dwl is back. Log out and in again."

@@ -172,7 +172,10 @@ This repo is a **copy** of those files:
 | `Super+H` | Colour correction of the panel on / off |
 | `Super+Shift+H` | Night Shift on / off |
 | `Super+L` | Lock |
-| `Super+Shift+U` | Suspend |
+| `Super+U` | Next wallpaper, folder after folder |
+| `Super+Ctrl+U` | Previous wallpaper, back into the folder before |
+| `Super+Shift+U` | The battery wallpaper (stays until `Super+U` or the next login) |
+| `Super+Shift+L` | Suspend |
 | `Right Ctrl+Right Shift` | English / Arabic keyboard |
 | `Caps Lock` | Works as Escape |
 | `Ctrl+Alt+F1` … `F12` | Text console; the desktop is on `F1` |

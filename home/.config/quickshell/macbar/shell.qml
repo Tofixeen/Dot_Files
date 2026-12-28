@@ -12,6 +12,9 @@ ShellRoot {
     id: root
     readonly property string home: Quickshell.env("HOME")
     readonly property string sc: home + "/.local/bin/"
+    // terminal for the tools that bar and widgets open: floats, 10 % smaller than the scratchpad (120x34). dwl floats every
+    // window with "barpop" in its name; exactly "barpop" is the calendar, which has no title bar
+    readonly property string toolTerm: "st -n barpopterm -g 108x31 "
     readonly property string st: sc + "status/"
     property alias dwl_: dwl
     property alias cpu_: cpu
@@ -152,6 +155,7 @@ ShellRoot {
     IpcHandler {
         target: "bar"
         function toggle(): void { root.barVisible = !root.barVisible }
+        function refresh(): void { Quickshell.reload(false) }   // Ctrl+Alt+R (session/refresh); keeps the notifications
         function cc(): void { if (root.ccOpen) root.ccOpen = false; else root.after(() => root.ccOpen = true) }
         function widgets(): void { if (root.widgetsOpen) root.widgetsOpen = false; else root.after(() => root.widgetsOpen = true) }
         function apps(): void { if (root.appsOpen) root.appsOpen = false; else root.after(() => root.appsOpen = true) }

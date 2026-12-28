@@ -1,0 +1,5 @@
+#!/bin/sh
+# Clipboard history: back to 750 items, kept between logins
+rm -f "$HOME/.config/cliphist/config"
+sed -i '/^# The history starts empty at each login/d; /^rm -f "\$HOME\/.cache\/cliphist\/db"$/d' "$HOME/.local/bin/session/autostart.sh"
+echo "Done: clipboard history keeps 750 items again."

@@ -32,9 +32,9 @@ cage
 calibre
 ccache
 checksec
+cjson
 clang
 claude-code
-claude-desktop
 cli11
 cliphist
 cmake

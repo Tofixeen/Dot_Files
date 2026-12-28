@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-28: Super+U goes through the folders in order, Super+Ctrl+U goes back. Before: Super+U = random, same folder.
+# Run it before undo-wallkeys and the older dwl undos. Log out and in again to finish.
+set -e
+B=$HOME/.local/share/config-history/wallprev-pre; D=$HOME/.config/src/dwl; L=$HOME/.local/bin
+for f in wallpaper-cycle config.h config.def.h dwl.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/config.h" "$B/config.def.h" "$D/"
+cp "$B/dwl.bin" "$L/.dwl.new" && mv "$L/.dwl.new" "$L/dwl"
+cp "$B/wallpaper-cycle" "$L/look/.wc.new" && mv "$L/look/.wc.new" "$L/look/wallpaper-cycle"
+echo "Done. Log out and in again to finish."

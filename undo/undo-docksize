@@ -1,0 +1,8 @@
+#!/bin/sh
+# Undo of 2026-12-28 23:15: larger side Dock that fits all icons. Before undo-dockpos.
+set -e
+B="$HOME/.local/share/config-history/docksize-pre"
+for f in Dock.qml dock.json; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/dock.json" "$HOME/.local/state/macbar/dock.json"
+cp "$B/Dock.qml" "$HOME/.config/quickshell/macbar/Dock.qml"
+echo "Done."

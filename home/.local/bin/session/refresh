@@ -1,0 +1,76 @@
+#!/bin/sh
+# refresh (Ctrl+Alt+R): load the desktop anew with everything that was changed or updated. All windows stay open.
+#   colours and wallpaper, bar and Dock, screens, idle/lock timer, clipboard watcher, X11 settings, app list, services
+# Kept: wallpaper, Night Shift, clipboard history, notifications, a running recording or screen share.
+# dwl itself cannot be replaced while windows are open (they hang on it): then a message says so.
+run=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; bin=$HOME/.local/bin; log=$HOME/.local/state/refresh.log
+exec 9>"$run/refresh.lock"; flock -n 9 || exit 0          # pressed twice
+exec >"$log" 2>&1; date
+later=
+
+pid() { pgrep -u "$(id -u)" -o "$@"; }
+# does process $1 still run a program or library that was replaced on the disk?
+old() { [ -n "$1" ] && { readlink "/proc/$1/exe" | grep -q '(deleted)$' || grep -qE ' /(usr|home)/.*\.so[^ ]* \(deleted\)$' "/proc/$1/maps"; } 2>/dev/null; }
+bg() { setsid "$@" >/dev/null 2>&1 9>&- & }
+sharing() { pw-dump 2>/dev/null | jq -e 'any(.[]; .type=="PipeWire:Interface:Node" and ((.info.props["node.name"]//"")|test("^(xdpw|xdg-desktop-portal-)")) or ((.info.props["media.name"]//"")|startswith("xdpw-stream")))' >/dev/null; }
+answers() { timeout 2 qs -c macbar ipc show 2>/dev/null | grep -q 'target bar'; }
+
+# Floorp that stands still on an old tab wakes up when its window gets another size: hide and show the menu bar.
+# First note what it is doing, to find the cause: ~/.local/state/floorp-freeze.log
+if f=$(pid -x floorp); then
+	{ echo "=== $(date) load $(cut -d' ' -f1-3 /proc/loadavg)"; ps -eo pcpu,comm --sort=-pcpu | head -8
+	for d in /proc/"$f"/task/*; do echo "$(cat "$d/comm"): $(cut -d')' -f2 "$d/stat" | cut -d' ' -f2) $(cat "$d/wchan")"; done | sort | uniq -c
+	} >>"$HOME/.local/state/floorp-freeze.log" 2>/dev/null
+	if answers; then for i in 1 2; do timeout 3 qs -c macbar ipc call bar toggle; sleep 0.6; done; fi
+fi
+
+# services and app list
+systemctl --user daemon-reload
+update-desktop-database -q "$HOME/.local/share/applications"
+for u in xdg-desktop-portal-gtk xdg-desktop-portal-wlr xdg-desktop-portal; do
+	p=$(systemctl --user show -P MainPID "$u"); [ "$p" != 0 ] || p=
+	if systemctl --user is-failed -q "$u" || old "$p"; then
+		if sharing; then later="$later, screen sharing"; break; fi
+		echo "restart $u"; systemctl --user reset-failed "$u"; systemctl --user restart "$u"
+	fi
+done
+for u in pipewire wireplumber; do old "$(systemctl --user show -P MainPID "$u")" && { later="$later, sound"; break; }; done
+
+# screens
+if pid -x kanshi >/dev/null && ! old "$(pid -x kanshi)"; then timeout 5 kanshictl reload
+else pkill -u "$(id -u)" -x kanshi; bg kanshi; fi
+
+# idle timer; when it was switched off by hand it stays off
+if pid -x swayidle >/dev/null; then pkill -u "$(id -u)" -x swayidle; sleep 0.2; bg "$bin/idle"; fi
+pid -f '^wl-paste --watch cliphist' >/dev/null || bg wl-paste --watch cliphist store
+# only while X11 programs run: it would start Xwayland otherwise
+if pid -x Xwayland >/dev/null && ! pid -x xsettingsd >/dev/null; then bg xsettingsd; fi
+
+# colours of all programs, then the same wallpaper again
+pic=$(cat "$HOME/.cache/current_wallpaper" 2>/dev/null)
+[ -f "$pic" ] && timeout 20 "$bin/theme" "$pic" -f 9>&-
+"$bin/set-wallpaper" >/dev/null 2>&1 9>&-
+
+# bar and Dock: a reload keeps the notifications; a new program or no answer needs a new start
+b=$(pid -f '^qs -c macbar')
+# the running bar looks at its files by itself; with a mistake in them it goes on with the old ones, a new start would fail
+bad=
+if [ -n "$b" ] && qs -c macbar log 2>/dev/null | grep -aE 'Configuration Loaded|Failed to load configuration' | tail -1 | grep -q Failed; then bad=1; fi
+if [ -z "$bad" ] && [ -n "$b" ] && ! old "$b" && answers; then
+	timeout 3 qs -c macbar ipc call bar refresh; sleep 1.5
+fi
+if [ -z "$bad" ] && { [ -z "$b" ] || old "$b" || ! answers; }; then
+	echo "new start of the bar"
+	[ -z "$b" ] || { kill "$b"; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$b" 2>/dev/null || break; sleep 0.2; done; }
+	bg qs -c macbar
+	for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.5; answers && break; done
+	systemctl --user stop mako.service                 # started if a message came in between
+fi
+
+old "$(pid -x dwl)" && later="$later, dwl (windows and shortcuts)"
+if [ -n "$bad" ]; then notify-send -a Desktop -u critical "The bar was not refreshed" "There is a mistake in its files; the old one goes on. See: qs -c macbar log"
+elif answers; then
+	if [ -n "$later" ]; then notify-send -a Desktop "Desktop refreshed" "New after the next login: ${later#, }"
+	else notify-send -a Desktop "Desktop refreshed" "Everything is up to date."; fi
+else notify-send -a Desktop -u critical "The bar did not start" "See: qs -c macbar log"; fi
+echo "after the next login: ${later#, }"; date

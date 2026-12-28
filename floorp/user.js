@@ -1521,3 +1521,6 @@ user_pref("gfx.webrender.layer-compositor", false);
 
 /* scroll-flicker 2026-12-26: keyboard scrolling waits for the page to be painted, no blank strips (undo: undo-scroll-flicker) */
 user_pref("apz.keyboard.enabled", false);
+
+// 2026-12-28: sites must be allowed before they can offer an add-on install
+user_pref("xpinstall.whitelist.required", true);

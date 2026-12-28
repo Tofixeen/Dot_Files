@@ -1,0 +1,6 @@
+#!/bin/sh
+# Papyrus with sioyek's vim keys (":" in Papyrus lists them). The keys are an add-on in
+# ~/.local/share/papyrus-vim; Papyrus itself is unchanged. PAPYRUS_VIM=0 starts it without.
+hook="$HOME/.local/share/papyrus-vim/PapyrusVim.dll"
+[ "$PAPYRUS_VIM" != 0 ] && [ -f "$hook" ] && export DOTNET_STARTUP_HOOKS="$hook"
+exec "$HOME/.local/opt/papyrus/Papyrus" "$@"

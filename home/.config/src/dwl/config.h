@@ -49,6 +49,9 @@ static const char switchfile[] = ".config/deskswitches"; /* in $HOME; see loadsw
 static const char nightfile[] =
     ".cache/nightshift";       /* Night Shift, see panelcolor.h */
 static const int waitms = 360; /* longest wait for a window to redraw */
+/* Floorp draws its page in subsurfaces and needs longer. Without the wait the free place is black for a moment */
+static const int innerwaitms = 1500; /* longest wait for such a window */
+static const int innerholdms = 120; /* and time for the page itself, after the window has its new size */
 static const float glassalpha =
     0.85f;                      /* usual opacity of translucent windows */
 static const int menudrop = 50; /* menus drop down by this many px */
@@ -415,7 +418,11 @@ static const Key keys[] = {
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_F3, spawn, {.v = stui_cmd}},
     {SUPKEY, XKB_KEY_F3, spawn, {.v = calcmd}},
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_s, spawn, {.v = rmpccmd}},
-    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_u, spawn, {.v = suspendcmd}},
+    {SUPKEY, XKB_KEY_u, spawn, SHCMD("$HOME/.local/bin/wallpaper-cycle next")},
+    {SUPKEY | WLR_MODIFIER_CTRL, XKB_KEY_u, spawn, SHCMD("$HOME/.local/bin/wallpaper-cycle prev")},
+    /* the wallpaper for battery */
+    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_u, spawn, SHCMD("$HOME/.local/bin/wallpaper-cycle default")},
+    {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_l, spawn, {.v = suspendcmd}}, /* Super+L locks */
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_Escape, spawn, {.v = powermenucmd}},
     {SUPKEY, XKB_KEY_f, spawn, {.v = locatecmd}},
     {SUPKEY, XKB_KEY_o, spawn, {.v = websearchcmd}},
@@ -428,6 +435,8 @@ static const Key keys[] = {
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_Right, spawn, SHCMD("$HOME/.local/bin/displays right")},
     {SUPKEY, XKB_KEY_Up, togglemission, {0}},     /* also three fingers up */
     {SUPKEY, XKB_KEY_r, spawn, {.v = recordcmd}}, /* again: stop */
+    /* load bar, colours, screens and services anew; the windows stay */
+    {WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT, XKB_KEY_r, spawn, SHCMD("exec $HOME/.local/bin/refresh")},
     {SUPKEY, XKB_KEY_i, spawn, {.v = pickcmd}},
     {SUPKEY, XKB_KEY_p, spawn, {.v = projectcmd}},
     {SUPKEY | WLR_MODIFIER_SHIFT, XKB_KEY_h, spawn, {.v = nightcmd}},

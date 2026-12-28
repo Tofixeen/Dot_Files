@@ -3,12 +3,17 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// The Downloads stack of the Dock: the newest files fan out above its icon, like macOS.
+// The Downloads stack of the Dock: the newest files fan out above its icon, like macOS; with the Dock at a side they stand beside it.
 PanelWindow {
     id: fan
     property var s
-    property int bottomGap: 70
-    property real cx: 0                 // centre of the Dock icon
+    property int edge: 70               // thickness of the Dock
+    property string pos: "bottom"
+    readonly property bool vert: pos !== "bottom"
+    readonly property bool flip: pos === "left"         // names on the right of the pictures
+    readonly property int bottomGap: vert ? Math.max(0, screen.height - cx - 32) : edge
+    property real cx: 0                 // centre of the Dock icon on the screen, along the Dock
+    readonly property real base: !vert ? cx - margins.left : flip ? 40 : width - 40
     property bool open: false
     property var files: []              // { name, dir } newest first
     property int more: 0
@@ -36,7 +41,7 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     anchors { left: true; bottom: true }
-    margins { left: Math.round(Math.max(0, Math.min(screen.width - width, cx - 330))); bottom: bottomGap }
+    margins { left: Math.round(Math.max(0, Math.min(screen.width - width, flip ? edge : vert ? screen.width - edge - width : cx - 330))); bottom: bottomGap }
     implicitWidth: 470
     implicitHeight: Math.max(1, (files.length + 1) * step + 24)
     WlrLayershell.namespace: "dock"
@@ -66,9 +71,9 @@ PanelWindow {
             Behavior on p { SequentialAnimation {
                 PauseAnimation { duration: fan.open ? it.index * 12 : 0 }
                 NumberAnimation { duration: fan.open ? 300 : 200; easing.type: fan.open ? Easing.OutBack : Easing.InCubic; easing.overshoot: 0.7 } } }
-            readonly property real bend: 0.95 * index * index   // leans to the right, like a hand of cards
-            x: fan.cx - fan.margins.left + bend * p; y: fan.height - 32 - index * fan.step * p
-            opacity: Math.min(1, Math.max(0, p * 1.4)); scale: 0.4 + 0.6 * p; rotation: index * 0.7 * p
+            readonly property real bend: (fan.pos === "right" ? -0.95 : 0.95) * index * index   // leans away from the Dock, like a hand of cards
+            x: fan.base + bend * p; y: fan.height - 32 - index * fan.step * p
+            opacity: Math.min(1, Math.max(0, p * 1.4)); scale: 0.4 + 0.6 * p; rotation: index * (fan.pos === "right" ? -0.7 : 0.7) * p
             transformOrigin: Item.TopLeft
             Image {
                 visible: !it.last; x: -20; y: -20; width: 40; height: 40
@@ -77,14 +82,14 @@ PanelWindow {
                 onStatusChanged: if (status === Image.Error) source = fan.iconOf(it.k)
             }
             Item {
-                x: (it.last ? 20 : -30) - width; y: -13; width: t.contentWidth + 22; height: 26
+                x: fan.flip ? (it.last ? -20 : 30) : (it.last ? 20 : -30) - width; y: -13; width: t.contentWidth + 22; height: 26
                 GlassSlab { anchors.fill: parent; cornerR: 13; look: Theme.panel0; bezel: 5 }
                 Rectangle { anchors.fill: parent; radius: 13; color: Theme.deep; visible: fan.hi === it.index }
                 Text { id: t; anchors.centerIn: parent; color: fan.hi === it.index ? "white" : Theme.fg; font.family: Theme.font; font.pixelSize: 13
                     width: Math.min(implicitWidth, 230); elide: Text.ElideMiddle
                     text: !it.last ? it.f.name : fan.more > 0 ? fan.more + " More in Finder" : "Open in Finder" }
             }
-            MouseArea { x: -300; y: -24; width: 324; height: 48; hoverEnabled: true
+            MouseArea { x: fan.flip ? -24 : -300; y: -24; width: 324; height: 48; hoverEnabled: true
                 onEntered: fan.hi = it.index; onExited: if (fan.hi === it.index) fan.hi = -1
                 onClicked: fan.pick(it.index) }
         }

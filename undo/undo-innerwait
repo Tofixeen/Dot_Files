@@ -1,0 +1,6 @@
+#!/bin/sh
+# dwl as before 2026-12-28 20:10 (without the longer wait for Floorp when a window changes its size)
+B=$HOME/.local/share/config-history/dwl-pre-innerwait; D=$HOME/.config/src/dwl
+cp "$B/dwl.c" "$B/config.h" "$B/config.def.h" "$D/" &&
+cp "$B/dwl.bin" "$HOME/.local/bin/dwl.new" && chmod 755 "$HOME/.local/bin/dwl.new" && mv "$HOME/.local/bin/dwl.new" "$HOME/.local/bin/dwl" &&
+echo "Old dwl is back. Log out and in again."

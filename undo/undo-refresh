@@ -1,0 +1,7 @@
+#!/bin/sh
+# without Ctrl+Alt+R and the refresh command (as before 2026-12-28 21:15). Before undo-innerwait
+B=$HOME/.local/share/config-history/pre-refresh; L=$HOME/.local/bin
+cp "$B/config.h" "$B/config.def.h" "$HOME/.config/src/dwl/" && cp "$B/autostart.sh" "$L/session/autostart.sh" &&
+cp "$B/shell.qml" "$HOME/.config/quickshell/macbar/shell.qml" &&
+cp "$B/dwl.bin" "$L/dwl.new" && chmod 755 "$L/dwl.new" && mv "$L/dwl.new" "$L/dwl" &&
+rm -f "$L/refresh" "$L/idle" "$L/session/refresh" "$L/session/idle" && echo "Done. Log out and in again."

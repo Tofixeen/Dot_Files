@@ -1,0 +1,9 @@
+#!/bin/sh
+# Undo of 2026-12-28: battery level and time left corrected for the wrong gauge of BAT1. Works at once.
+set -e
+B="$HOME/.local/share/config-history/battery-pre"
+for f in battery_status battery_status.c maclock-shell.qml; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp -p "$B/battery_status" "$HOME/.local/bin/status/.bs.new" && mv "$HOME/.local/bin/status/.bs.new" "$HOME/.local/bin/status/battery_status"
+cp -p "$B/battery_status.c" "$HOME/.local/bin/status/battery_status.c"
+cp -p "$B/maclock-shell.qml" "$HOME/.config/quickshell/maclock/shell.qml"
+echo "Done."

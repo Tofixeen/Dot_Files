@@ -7,7 +7,7 @@
 // Do not use alt or super here: dwl takes those keys before the app sees them. F11 is dwl's full screen.
 const save = [["Save", "ctrl+s"], ["Print…", "ctrl+p"]];
 const apps = [
-    { app: /^(st|st-256color|foot|footclient|spterm)$/i,
+    { app: /^(st|st-256color|foot|footclient|spterm|barpopterm)$/i,
 // zsh runs in vi mode here, so the usual Ctrl+A, Ctrl+E and Ctrl+R do nothing
       titles: { Shell: [["Previous Command", "Up"], ["Next Command", "Down"], "-", ["Clear Screen", "ctrl+l"], ["Delete to Start of Line", "ctrl+u"], "-", ["Stop the Running Command", "ctrl+c"], ["Pause It in the Background", "ctrl+z"]] } },
     { app: /^(code|code-oss|code-url-handler|codium|vscodium|antigravity)$/i,

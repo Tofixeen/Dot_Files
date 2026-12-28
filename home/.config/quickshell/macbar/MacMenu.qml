@@ -7,7 +7,7 @@ import Quickshell.Wayland
 //   {text, glyph, right, check, disabled, danger, action, keep}   normal row
 //   {switchRow:"Wi-Fi", on, action}                               bold title + switch
 //   {slider:value0..100, glyph, move:fn(v)}                       slider row
-//   {volume:value0..100, title, icon, muted, move:fn(v), mute:fn}  one window's volume: icon, title, slider, mute button
+//   {volume:value0..max, max, title, icon, muted, move:fn(v), mute:fn}  one window's volume: icon, title, slider, mute button
 //   {text, sub:[items]}                                           opens a submenu to the right (▸)
 // Any row can have ctx: () => [items]: its own menu, opened at the pointer by a right click (keyboard: Menu key or Shift+F10).
 PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the bar keeps hover tracking
@@ -298,7 +298,7 @@ PanelWindow {   // a layer surface, not an xdg popup: no pointer grab, so the ba
             color: m.look.ink; font.family: Theme.font; font.pixelSize: 13 }
         Text { id: pc; anchors { right: parent.right; rightMargin: 10 } y: 5; text: d.muted ? "Muted" : (d.volume ?? 0) + "%"
             color: m.look.dim; font.family: Theme.font; font.pixelSize: 12 }
-        MacSlider { x: 38; y: 20; width: parent.width - x - 36; height: 24; ink: m.look.ink
+        MacSlider { x: 38; y: 20; width: parent.width - x - 36; height: 24; ink: m.look.ink; max: d.max ?? 100
             value: d.muted ? 0 : d.volume ?? 0; onMoved: v => d.move(v) }
         Rectangle { anchors { right: parent.right; rightMargin: 6 } y: 21; width: 24; height: 22; radius: 7
             color: mu.containsMouse ? m.look.hover : "transparent"

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-28: Super+U = another wallpaper, Super+Shift+U = the battery wallpaper, suspend on Super+Shift+L.
+# Run it before undo-battwall and the older dwl undos. Log out and in again to finish.
+set -e
+B=$HOME/.local/share/config-history/wallkeys-pre; D=$HOME/.config/src/dwl; L=$HOME/.local/bin
+for f in wallpaper-cycle config.h config.def.h dwl.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/config.h" "$B/config.def.h" "$D/"
+cp "$B/dwl.bin" "$L/.dwl.new" && mv "$L/.dwl.new" "$L/dwl"
+cp "$B/wallpaper-cycle" "$L/look/.wc.new" && mv "$L/look/.wc.new" "$L/look/wallpaper-cycle"
+echo "Done. Log out and in again to finish."

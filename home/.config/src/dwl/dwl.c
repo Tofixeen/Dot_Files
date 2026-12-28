@@ -152,7 +152,8 @@ typedef struct {
 		struct wlr_scene_tree *snap; /* scaled picture of the contents */
 		struct wlr_scene_tree *old; /* contents before the resize, fades out */
 		struct wlr_box oldsize; /* size of the contents in old */
-		struct wlr_box oldpart[8]; /* its buffers, unscaled */
+		struct wlr_box oldinner; /* and how far the subsurfaces in it reach */
+		struct wlr_box oldpart[64]; /* its buffers, unscaled; Floorp can have dozens of tiles */
 		size_t nold;
 		int oldbw, bw; /* border width in old, and in the last frame */
 		int oldtop, top; /* the same with the title bar: where the contents begin */
@@ -282,7 +283,7 @@ typedef struct {
 	struct wlr_scene_buffer *mask;
 	double start;
 	struct wlr_box box, blurbox; /* unscaled */
-	struct { struct wlr_scene_buffer *b; struct wlr_box box; } part[16];
+	struct { struct wlr_scene_buffer *b; struct wlr_box box; } part[64]; /* Floorp draws its page in many tiles */
 	int n;
 	/* border and shadow of a closed window, so they fade with it */
 	struct wlr_scene_rect *border;
@@ -397,6 +398,7 @@ typedef struct {
 static void animopen(Client *c);
 static void animstart(Client *c, struct wlr_box from, int tox);
 static void dropold(Client *c);
+static int hasinner(Client *c);
 static void keepold(Client *c);
 static void placeshadow(Client *c);
 static void animframe(Client *c, struct wlr_box b);
@@ -944,6 +946,7 @@ layerstep(LayerSurface *l, double now)
 	/* Menus, bars and notifications drop down from the top */
 	double k = ease(l->start, now, l->wallpaper ? wallms : menums);
 	double drop = menudrop, side = 0;
+	uint32_t edges = l->layer_surface->current.anchor;
 	float alpha = (float)(1.0 - k);
 
 	if (l->wallpaper) {
@@ -957,9 +960,13 @@ layerstep(LayerSurface *l, double now)
 		return !(l->fading = k > 0.0);
 	}
 
-	if ((l->layer_surface->current.anchor & (ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP
+	if ((edges & (ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP
 			| ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM)) == ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM)
 		drop = -drop; /* the Dock rises */
+	if (layeris(l, docklayer) && edges & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) {
+		side = edges & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT ? -drop : drop; /* or comes from its side */
+		drop = 0;
+	}
 	if (l->shadow) { /* banners come from the right, like in macOS */
 		drop = 0;
 		side = l->layer_surface->surface->current.width * 0.5;
@@ -1102,6 +1109,62 @@ snapbuffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
 	wlr_scene_node_set_position(&b->node, s->bw + x, s->top + y);
 }
 
+typedef struct {
+	struct wlr_surface *root;
+	int w, h;
+} Inner;
+
+static void
+innerbuffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
+{
+	Inner *in = data;
+	struct wlr_scene_surface *s = wlr_scene_surface_try_from_buffer(buffer);
+
+	if (!s || s->surface == in->root || !buffer->buffer)
+		return;
+	in->w = MAX(in->w, sx + buffer->dst_width);
+	in->h = MAX(in->h, sy + buffer->dst_height);
+}
+
+static void
+innersize(Client *c, struct wlr_box *g)
+{
+	/* How far the subsurfaces reach, 0 without any. Floorp draws its page in
+	 * them: its outer surface has the new size first, all black where the page
+	 * comes some frames later. */
+	Inner in = {.root = client_surface(c)};
+
+	wlr_scene_node_for_each_buffer(&c->scene_surface->node, innerbuffer, &in);
+	g->width = MAX(0, in.w - (int)c->bw);
+	g->height = MAX(0, in.h - (int)c->bw - c->th);
+}
+
+static int
+hasinner(Client *c)
+{
+	/* Did subsurfaces fill the window before the resize? */
+	return c->anim.oldinner.width >= c->anim.oldsize.width * 0.9
+			&& c->anim.oldinner.height >= c->anim.oldsize.height * 0.9;
+}
+
+static int
+innerready(Client *c, struct wlr_box *g)
+{
+	/* Have the window and its subsurfaces the size that was asked for last? */
+	int w = c->geom.width - 2 * (int)c->bw, h = c->geom.height - 2 * (int)c->bw - c->th;
+	struct wlr_xdg_surface *x = client_is_x11(c) ? NULL : c->surface.xdg;
+	struct wlr_box i;
+
+	/* it may still have an earlier size to go through */
+	if (x && (x->configure_idle || !wl_list_empty(&x->configure_list)
+			|| x->current.configure_serial != x->scheduled_serial))
+		return 0;
+	innersize(c, &i);
+	return abs(g->width - w) <= 4 && abs(g->height - h) <= 4
+			&& i.width >= w * 0.9 && i.width <= w * 1.1
+			&& i.height >= h * 0.9 && i.height <= h * 1.1;
+}
+
 static float
 oldframe(Client *c, struct wlr_box *in, float alpha)
 {
@@ -1115,10 +1178,11 @@ oldframe(Client *c, struct wlr_box *in, float alpha)
 	int x, y, w, h, bw = (int)c->bw;
 
 	client_get_drawn_size(c, &g);
-	if (!c->anim.newstart && (now - c->anim.oldstart > waitms
-			|| g.width != c->anim.oldsize.width || g.height != c->anim.oldsize.height))
-		c->anim.newstart = now;
-	if (c->anim.newstart)
+	if (!c->anim.newstart && (now - c->anim.oldstart > (hasinner(c) ? innerwaitms : waitms)
+			|| (hasinner(c) ? innerready(c, &g) : g.width != c->anim.oldsize.width
+			|| g.height != c->anim.oldsize.height)))
+		c->anim.newstart = now + (hasinner(c) ? innerholdms : 0);
+	if (c->anim.newstart && now > c->anim.newstart)
 		k = (float)ease(c->anim.newstart, now, blendms);
 	if (k <= 0.0f) {
 		dropold(c);
@@ -1167,11 +1231,17 @@ keepold(Client *c)
 	 * the first frame. */
 	struct wlr_box g;
 
+	if (c->anim.old && hasinner(c)) { /* another size before the last one came: wait anew */
+		c->anim.oldstart = timems();
+		c->anim.newstart = 0;
+		return;
+	}
 	client_get_drawn_size(c, &g);
 	if (c->anim.old || g.width < 1 || g.height < 1
 			|| !(c->anim.old = wlr_scene_tree_create(c->scene)))
 		return;
 	c->anim.oldsize = g;
+	innersize(c, &c->anim.oldinner);
 	c->anim.oldstart = timems();
 	c->anim.oldbw = c->anim.bw;
 	c->anim.oldtop = c->anim.top;
@@ -1418,7 +1488,8 @@ animstep(Client *c, double now)
 		rest = 0;
 	if (c->anim.old && now < HUGE_VAL) /* still blending, or waiting for the client */
 		rest = 0;
-	if (rest || t >= 3.0 * animms) {
+	if (rest || (t >= 3.0 * animms && !(c->anim.old && hasinner(c) && now < HUGE_VAL
+			&& now - c->anim.oldstart < innerwaitms + innerholdms + 2 * blendms))) {
 		c->anim.active = c->anim.fade = 0;
 		dropold(c);
 		if (c->anim.out)
@@ -4197,8 +4268,14 @@ rendermon(struct wl_listener *listener, void *data)
 			wlr_scene_node_for_each_buffer(&c->scene_surface->node, roundbuffer, c);
 		placeshadow(c);
 		placeblur(c);
-		if (!c->anim.active)
+		if (!c->anim.active) {
+			/* a picture left over an idle window would look like a frozen one */
+			if ((c->anim.old || c->anim.snap) && !c->anim.genie) {
+				dropold(c);
+				animframe(c, c->geom);
+			}
 			continue;
+		}
 		if (animstep(c, ms))
 			finished = 1;
 		else
@@ -5172,6 +5249,8 @@ togglescratch(const Arg *arg)
 	Client *c;
 	unsigned int found = 0;
 
+	if (!selmon) /* no screen is on: nowhere to show it */
+		return;
 	wl_list_for_each(c, &clients, link) {
 		if (c->scratchkey == ((char **)arg->v)[0][0]) {
 			found = 1;
@@ -5292,6 +5371,9 @@ tile(Monitor *m)
 void
 togglebar(const Arg *arg) {
 	DwlIpcOutput *ipc_output;
+
+	if (!selmon)
+		return;
 	wl_list_for_each(ipc_output, &selmon->dwl_ipc_outputs, link)
 		zdwl_ipc_output_v2_send_toggle_visibility(ipc_output->resource);
 }
