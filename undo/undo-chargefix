@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-29 (evening): charging starts below 75% (was 60%), battery icon and hover text in the bar.
+set -e
+B="$HOME/.local/share/config-history/chargefix-pre"
+[ -s "$B/Bar.qml" ] || { echo "Backup missing: $B/Bar.qml. Nothing was changed."; exit 1; }
+cp "$B/Bar.qml" "$HOME/.config/quickshell/macbar/Bar.qml"
+doas sed -i -E 's/^(START_CHARGE_THRESH_BAT[01])=75$/\1=60/; s/(charge both batteries from )75%/\160%/' /etc/tlp.d/01-power.conf
+doas sed -i -E 's/tlp setcharge 75 (100|80)/tlp setcharge 60 \1/' /usr/local/bin/charge-mode
+doas tlp setcharge BAT0 >/dev/null; doas tlp setcharge BAT1 >/dev/null
+echo "Done."

@@ -9,14 +9,14 @@ MODE="${1:-status}"
 case "$MODE" in
   full)
     echo "Configuring dual batteries for 100% full charge (All-Day Outing mode)..."
-    tlp setcharge 60 100 BAT0
-    tlp setcharge 60 100 BAT1
+    tlp setcharge 75 100 BAT0
+    tlp setcharge 75 100 BAT1
     echo "Done! Both batteries will now charge to 100%."
     ;;
   desk)
     echo "Configuring dual batteries for 80% charge threshold (Desk / Longevity mode)..."
-    tlp setcharge 60 80 BAT0
-    tlp setcharge 60 80 BAT1
+    tlp setcharge 75 80 BAT0
+    tlp setcharge 75 80 BAT1
     echo "Done! Both batteries capped at 80% to protect battery lifespan."
     ;;
   status)

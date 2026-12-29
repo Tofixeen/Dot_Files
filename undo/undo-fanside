@@ -1,0 +1,7 @@
+#!/bin/sh
+# Undo of 2026-12-29: the Downloads fan stands straight along a Dock at the left or right (back to the leaning one). Before undo-docksize and undo-dockpos.
+set -e
+B="$HOME/.local/share/config-history/fanside-pre"
+[ -s "$B/DockFan.qml" ] || { echo "Backup missing: $B/DockFan.qml. Nothing was changed."; exit 1; }
+cp "$B/DockFan.qml" "$HOME/.config/quickshell/macbar/DockFan.qml"
+echo "Done."

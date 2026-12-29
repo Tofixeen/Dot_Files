@@ -13,7 +13,7 @@ PanelWindow {
     readonly property bool flip: pos === "left"         // names on the right of the pictures
     readonly property int bottomGap: vert ? Math.max(0, screen.height - cx - 32) : edge
     property real cx: 0                 // centre of the Dock icon on the screen, along the Dock
-    readonly property real base: !vert ? cx - margins.left : flip ? 40 : width - 40
+    readonly property real base: !vert ? cx - margins.left : flip ? 30 : width - 30
     property bool open: false
     property var files: []              // { name, dir } newest first
     property int more: 0
@@ -71,9 +71,9 @@ PanelWindow {
             Behavior on p { SequentialAnimation {
                 PauseAnimation { duration: fan.open ? it.index * 12 : 0 }
                 NumberAnimation { duration: fan.open ? 300 : 200; easing.type: fan.open ? Easing.OutBack : Easing.InCubic; easing.overshoot: 0.7 } } }
-            readonly property real bend: (fan.pos === "right" ? -0.95 : 0.95) * index * index   // leans away from the Dock, like a hand of cards
+            readonly property real bend: fan.vert ? 0 : 0.95 * index * index   // leans like a hand of cards; at the sides it stands straight along the Dock
             x: fan.base + bend * p; y: fan.height - 32 - index * fan.step * p
-            opacity: Math.min(1, Math.max(0, p * 1.4)); scale: 0.4 + 0.6 * p; rotation: index * (fan.pos === "right" ? -0.7 : 0.7) * p
+            opacity: Math.min(1, Math.max(0, p * 1.4)); scale: 0.4 + 0.6 * p; rotation: fan.vert ? 0 : index * 0.7 * p
             transformOrigin: Item.TopLeft
             Image {
                 visible: !it.last; x: -20; y: -20; width: 40; height: 40

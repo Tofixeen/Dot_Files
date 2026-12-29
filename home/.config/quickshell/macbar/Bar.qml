@@ -1006,17 +1006,17 @@ PanelWindow {
                 const t = s.bat_.tip, w = (t.match(/Rate:\s*([\d.]+\s*W)/) || [])[1] || "—";
                 const left = (t.match(/(\d+h\d*m?|\d+m)\s*(remaining|until full|to full)/) || []);
                 const bats = t.split("\n").filter(l => /^BAT\d/.test(l)).map(l => "  " + l.replace(/\s*\[.*\]/, "")).join("\n");
-                return "<b>" + (bar.charging ? "Charging" : "On battery") + "  ·  " + w + " now</b>\n" + bats
-                       + "\n" + (left[1] ? (bar.charging ? "Full in " : "Time left: ") + left[1] : t.split("\n")[0]);
+                return "<b>" + (bar.filling ? "Charging" : bar.charging ? "Plugged in, not charging" : "On battery") + (w === "—" ? "" : "  ·  " + w + " now") + "</b>\n" + bats
+                       + "\n" + (left[1] ? (bar.filling ? "Full in " : "Time left: ") + left[1] : (t.match(/battery: (~\d+h\d+m)/) || [])[1] ? "On battery it would last " + t.match(/battery: (~\d+h\d+m)/)[1] : t.split("\n")[0]);
             }
             tint: s.bat_.cls === "critical" ? Theme.red : Theme.fg
             Item {
                 width: 27; height: 13; anchors.verticalCenter: parent.verticalCenter
                 Rectangle { width: 24; height: 13; radius: 4; color: "transparent"; border.color: Qt.rgba(1, 1, 1, 0.55); border.width: 1.2
                     Rectangle { x: 2; y: 2; height: 9; radius: 2; width: Math.max(2, 20 * bar.batPct / 100)
-                                color: bar.batPct <= 15 ? Theme.red : bar.charging ? Theme.green : Theme.fg } }
+                                color: bar.batPct <= 15 ? Theme.red : bar.filling ? Theme.green : Theme.fg } }
                 Rectangle { x: 25; y: 4.5; width: 2; height: 4; radius: 1; color: Qt.rgba(1, 1, 1, 0.55) }
-                Text { anchors.centerIn: parent; anchors.horizontalCenterOffset: -1; visible: bar.charging; text: "\u{F140B}"
+                Text { anchors.centerIn: parent; anchors.horizontalCenterOffset: -1; visible: bar.charging; text: bar.filling ? "\u{F140B}" : "\u{F06A5}"
                        font.family: Theme.sym; font.pixelSize: 11; color: "white"; style: Text.Outline; styleColor: Theme.bg }
             }
         }
