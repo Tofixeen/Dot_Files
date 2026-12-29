@@ -1,0 +1,9 @@
+#!/bin/sh
+# Undo of 2026-12-29: GPU limit in TLP, CPU preference after an unplug, recording helper that ends with the bar.
+set -e
+B="$HOME/.local/share/config-history/genieside-pre"
+for f in 01-power.conf rapl-cap rec_status.sh; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+doas install -m644 "$B/01-power.conf" /etc/tlp.d/01-power.conf
+doas install -m755 "$B/rapl-cap" /usr/local/bin/rapl-cap
+cp "$B/rec_status.sh" "$HOME/.local/bin/status/rec_status.sh"
+echo "Done. It takes effect at the next plug or unplug."

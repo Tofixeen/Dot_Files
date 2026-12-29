@@ -1,0 +1,5 @@
+#!/bin/sh
+# Removes the watcher that puts the CPU preference back after throttled.conf is saved
+doas systemctl disable --now epp-keep.path
+doas rm -f /etc/systemd/system/epp-keep.path /etc/systemd/system/epp-keep.service
+doas systemctl daemon-reload

@@ -77,6 +77,7 @@ state() { # cheap signature: recorder processes (comm is cut to 15 chars) + came
   sig="$cam $("$HOME/.local/bin/status/rec_procs")"
 }
 while :; do
+  kill -0 $PPID 2>/dev/null || exit 0      # the bar is gone: do not stay behind
   if read -r -t 4 -u 3 k v _; then
     case $k in
       added:|removed:|changed:) ev=$k ;;

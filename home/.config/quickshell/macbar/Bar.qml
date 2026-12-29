@@ -101,7 +101,7 @@ PanelWindow {
         command: ["sh", "-c", "grep -o 'href=\"file://[^\"]*\"' \"$HOME/.local/share/recently-used.xbel\" 2>/dev/null | sed 's/^href=\"file:\\/\\///; s/\"$//' | tac | awk '!seen[$0]++' | head -12"]
         stdout: StdioCollector { onStreamFinished: bar.recent = text.split("\n").filter(l => l).map(l => { try { return decodeURIComponent(l) } catch (e) { return l } }) } }
     property var hungry: null            // battery menu: apps that use much energy now, null = still measuring
-    Process { id: hungryProc; command: [bar.s.toolTerm + "energy_apps"]
+    Process { id: hungryProc; command: [bar.s.st + "energy_apps"]
         stdout: StdioCollector { onStreamFinished: bar.hungry = text.split("\n").filter(l => l).map(l => { const i = l.indexOf(" "); return { pct: +l.slice(0, i), name: l.slice(i + 1) } }) } }
     Process { id: procsProc
         command: ["sh", "-c", "ps -u \"$USER\" -o pid=,rss=,comm= --sort=-rss | awk '$2 > 20000 && $3 !~ /^(dwl|Xwayland|qs|quickshell|pipewire|wireplumber|pipewire-pulse|systemd|dbus-.*|sh|bash|zsh)$/' | head -10"]

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Undo of 2026-12-29: Files is tiled again instead of floating. Run it before undo-genieside and older undo commands.
+# Log out and in again to finish.
+set -e
+B="$HOME/.local/share/config-history/floatfiles-pre"
+S="$HOME/.config/src/dwl"
+for f in config.h config.def.h dwl.bin; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+for f in config.h config.def.h; do cp "$B/$f" "$S/.$f.new" && mv -f "$S/.$f.new" "$S/$f"; done
+cp "$B/dwl.bin" "$HOME/.local/bin/.dwl.new" && mv "$HOME/.local/bin/.dwl.new" "$HOME/.local/bin/dwl"
+echo "Done. Log out and in again to finish."

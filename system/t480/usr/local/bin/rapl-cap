@@ -1,6 +1,15 @@
 #!/bin/bash
 # (turbo=1 below means NO turbo) 3 modes: ac = turbo, HT on | battery = no turbo, HT on | saver = no turbo, no HT
 # Saver is on while /run/power-saver exists (default on battery, toggle: power-saver) and always at charge <= 30%
+# "rapl-cap epp": only put TLP's CPU preference back (see the last line)
+if [ "$1" = epp ]; then
+  [ "$(cat /sys/class/power_supply/AC*/online 2>/dev/null | head -1)" = 1 ] && exit 0
+  . /run/tlp/run.conf
+  [ "$(cat /run/power-mode 2>/dev/null)" = saver ] && want=$CPU_ENERGY_PERF_POLICY_ON_SAV || want=$CPU_ENERGY_PERF_POLICY_ON_BAL
+  [ -n "$want" ] || exit 0
+  for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference; do echo "$want" > $f; done 2>/dev/null
+  exit 0
+fi
 sleep 2   # let TLP finish its own switch first
 ac=$(cat /sys/class/power_supply/AC*/online 2>/dev/null | head -1)
 now=0; full=0
@@ -58,3 +67,5 @@ if [ "$old" != "$mode" ]; then
   command -v scxctl >/dev/null && scxctl switch --mode $([ "$mode" = ac ] && echo auto || echo powersave) >/dev/null 2>&1
   echo $mode > /run/power-mode
 fi
+# throttled notices an unplug some seconds late and then sets balance_performance over TLP's value
+[ "$mode" = ac ] || systemd-run --quiet --collect --on-active=12 --timer-property=AccuracySec=1s /usr/local/bin/rapl-cap epp

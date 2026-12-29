@@ -1,6 +1,7 @@
 cachyos-iw-set-regdomain.path
 deep-idle.service
 earlyoom.service
+epp-keep.path
 fstrim.timer
 greetd.service
 iwd.service

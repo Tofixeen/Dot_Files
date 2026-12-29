@@ -1,0 +1,11 @@
+#!/bin/sh
+# Undo of 2026-12-29: windows pour sideways into a Dock at the left or right. Before undo-docksize and undo-dockpos.
+# Log out and in again afterwards. (Power part of that day: undo-idle1229)
+set -e
+B="$HOME/.local/share/config-history/genieside-pre"; D="$HOME/.config/src/dwl"; L="$HOME/.local"; I="$L/include/scenefx-0.5/scenefx"
+for f in genie.h scenefx-0.5-local.patch dwl.bin libscenefx-0.5.so wlr_scene.h pass.h; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp "$B/genie.h" "$B/scenefx-0.5-local.patch" "$D/"
+cp "$B/wlr_scene.h" "$I/types/"; cp "$B/pass.h" "$I/render/"
+cp "$B/dwl.bin" "$L/bin/.dwl.new" && chmod 755 "$L/bin/.dwl.new" && mv "$L/bin/.dwl.new" "$L/bin/dwl"
+cp "$B/libscenefx-0.5.so" "$L/lib/.sfx.new" && chmod 755 "$L/lib/.sfx.new" && mv "$L/lib/.sfx.new" "$L/lib/libscenefx-0.5.so"
+echo "Done. Log out and in again to finish."

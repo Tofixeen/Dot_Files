@@ -1,0 +1,11 @@
+#!/bin/sh
+# Undo of 2026-12-29 (afternoon): Low Power CPU limit 47% (was 40), time left in the bar and its new calculation.
+set -e
+B="$HOME/.local/share/config-history/power1229b-pre"
+for f in 01-power.conf battery_status battery_status.c Bar.qml; do [ -s "$B/$f" ] || { echo "Backup missing: $B/$f. Nothing was changed."; exit 1; }; done
+cp -p "$B/battery_status" "$HOME/.local/bin/status/.bs.new" && mv "$HOME/.local/bin/status/.bs.new" "$HOME/.local/bin/status/battery_status"
+cp -p "$B/battery_status.c" "$HOME/.local/bin/status/battery_status.c"
+cp "$B/Bar.qml" "$HOME/.config/quickshell/macbar/Bar.qml"
+doas sed -i 's/^CPU_MAX_PERF_ON_SAV=47$/CPU_MAX_PERF_ON_SAV=40/' /etc/tlp.d/01-power.conf
+[ "$(cat /run/power-mode 2>/dev/null)" != saver ] || doas tlp power-saver >/dev/null 2>&1 || true
+echo "Done."

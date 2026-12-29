@@ -7,6 +7,11 @@
  * window has at most one Genie: pressing the key again turns it round where it
  * is. Knobs in config.h: minms (duration) and minscale (width of the neck).
  *
+ * The same funnel serves a Dock at the left or right, turned by 90 degrees: the
+ * window's vertical edge next to the Dock narrows to the icon. "Along" means the
+ * way towards the Dock (down, right, or left counted as -x), "across" the other
+ * axis.
+ *
  * Flow: genie() starts or turns one, geniestep() moves it once per frame,
  * genieend() hands the screen back to the real window. */
 
@@ -19,7 +24,7 @@ struct Genie {
 	double p, v; /* 0 = window in its place, 1 = gone; change per ms */
 	double last, waited; /* ms: time of the last frame, time spent waiting for the client */
 	double x, y, w, h; /* the flat window without its border */
-	double end, neck, neckx; /* where it goes: bottom edge, width and left edge */
+	double end, neck, neckx; /* where it goes: far edge of the icon (along), its size and start (across) */
 	double toend, toneck, toneckx; /* the same, once it has glided there */
 	struct wlr_box full; /* size of the client's picture, which part[] adds up to */
 	struct { struct wlr_scene_buffer *b; const struct wlr_buffer *shown; struct wlr_box box; } part[64];
@@ -96,6 +101,7 @@ static void
 genietarget(Genie *g)
 {
 	struct wlr_box *i = &g->c->dock.icon, *m = &g->mon->m, both;
+	int side = g->side;
 
 	if (wlr_box_empty(i)) /* the Dock has not told yet, as after logging in */
 		dockplace(g->c);
@@ -106,13 +112,18 @@ genietarget(Genie *g)
 		int down = m->y + m->height - i->y - i->height;
 
 		g->side = left < MIN(right, down) ? -1 : right < MIN(left, down) ? 1 : 0;
-		g->toend = i->y + i->height;
-		g->toneck = i->width;
-		g->toneckx = i->x;
+		g->toend = g->side > 0 ? i->x + i->width : g->side < 0 ? -i->x : i->y + i->height;
+		g->toneck = g->side ? i->height : i->width;
+		g->toneckx = g->side ? i->y : i->x;
 	} else {
 		g->toend = m->y + m->height;
 		g->toneck = MAX(24.0, g->w * minscale);
 		g->toneckx = m->x + (m->width - g->toneck) / 2.0;
+	}
+	if (g->side != side) { /* the axes differ from side to side: nothing to glide along */
+		g->end = g->toend;
+		g->neck = g->toneck;
+		g->neckx = g->toneckx;
 	}
 }
 
@@ -198,22 +209,28 @@ genie(Client *c, int in)
 }
 
 static double
-geniebend(Genie *g, double y)
+geniebend(Genie *g, double from, double at)
 {
-	/* The funnel at height y: 0 = as wide as the window, 1 = the neck */
-	return smooth(g->p / 0.55) * smooth((y - g->y) / MAX(1.0, g->end - g->y));
+	/* The funnel at this place along the way: 0 = as wide as the window, 1 = the neck */
+	return smooth(g->p / 0.55) * smooth((at - from) / MAX(1.0, g->end - from));
 }
 
 static void
 geniedraw(Genie *g)
 {
-	/* First the bottom edge is pulled down while the funnel forms, then the
-	 * window pours through it, top last. */
+	/* First the edge next to the Dock is pulled to it while the funnel forms, then
+	 * the window pours through it, the far edge last. */
 	enum { N = WLR_SCENE_MESH_MAX_ROWS - 2 };
+	int side = g->side;
+	double from = side > 0 ? g->x : side < 0 ? -(g->x + g->w) : g->y; /* along */
+	double len = side ? g->w : g->h;
+	double start = side ? g->y : g->x, wide = side ? g->h : g->w; /* across */
+	double fulllen = side ? g->full.width : g->full.height;
+	double fullwide = side ? g->full.height : g->full.width;
 	double end = g->end, neck = g->neck, neckx = g->neckx;
 	double pour = smooth((g->p - 0.3) / 0.7);
-	double top = g->y + (end - g->y) * pour;
-	double bottom = g->y + g->h + (end - g->y - g->h) * smooth(g->p / 0.55);
+	double top = from + (end - from) * pour;
+	double bottom = from + len + (end - from - len) * smooth(g->p / 0.55);
 	double sum[N + 1] = {0}, bw = g->c->isfullscreen ? 0 : g->c->bw;
 	float shade = (float)MAX(0.0, 1.0 - 4.0 * g->p);
 	int i, k;
@@ -221,8 +238,8 @@ geniedraw(Genie *g)
 	/* Slices get shorter where the funnel is narrow, like a liquid, so that
 	 * nothing looks stretched */
 	for (k = 0; k < N; k++)
-		sum[k + 1] = sum[k] + 1.0 - pour * (1.0 - neck / g->w)
-				* geniebend(g, top + (bottom - top) * (k + 0.5) / N);
+		sum[k + 1] = sum[k] + 1.0 - pour * (1.0 - neck / wide)
+				* geniebend(g, from, top + (bottom - top) * (k + 0.5) / N);
 
 	for (i = 0; i < g->n; i++) {
 		struct wlr_box *b = &g->part[i].box;
@@ -230,6 +247,10 @@ geniedraw(Genie *g)
 			.width = (float)b->width, .height = (float)b->height};
 		struct wlr_scene_mesh_row *r = mesh.rows;
 		double x0 = HUGE_VAL, x1 = -HUGE_VAL, y0, y1, room, sy;
+		/* this part inside the window: along and across */
+		double plen = side ? b->width : b->height, pwide = side ? b->height : b->width;
+		double pfrom = side > 0 ? b->x : side < 0 ? g->full.width - b->x - b->width : b->y;
+		double pstart = side ? b->y : b->x;
 
 		if (b->width < 1 || b->height < 1)
 			continue;
@@ -239,55 +260,49 @@ geniedraw(Genie *g)
 		}
 		for (k = 0; k < N; k++) {
 			double v = k / (N - 1.0);
-			double at = MIN(1.0, MAX(0.0, (b->y + b->height * v) / g->full.height)) * N;
+			double at = MIN(1.0, MAX(0.0, (pfrom + plen * v) / fulllen)) * N;
 			int s = MIN(N - 1, (int)at);
 			double y = top + (bottom - top) * (sum[s] + (sum[s + 1] - sum[s]) * (at - s)) / sum[N];
-			double bend = geniebend(g, y);
-			double x = g->x + (neckx - g->x) * bend;
-			double scale = (g->w + (neck - g->w) * bend) / g->full.width;
+			double bend = geniebend(g, from, y);
+			double x = start + (neckx - start) * bend;
+			double scale = (wide + (neck - wide) * bend) / fullwide;
 
-			if (g->side) {
-				/* Dock at the left or right: the near edge runs ahead, the far one
-				 * follows, rows at the height of the icon first (icons are square) */
-				double at01 = MIN(1.0, MAX(0.0, (b->y + b->height * v) / g->full.height));
-				double s0 = g->y + g->h * at01, icony = end - neck + neck * at01;
-				double off = (s0 - (end - neck / 2)) / MAX(1.0, g->h);
-				double lag = MIN(1.0, off * off) * 0.15;
-				double near = smooth(g->p / (0.6 + lag)), far = smooth((g->p - 0.15 - lag) / (0.85 - lag));
-				double l = g->x + (neckx - g->x) * (g->side < 0 ? near : far);
-				double r1 = g->x + g->w + (neckx + neck - g->x - g->w) * (g->side < 0 ? far : near);
-
-				y = s0 + (icony - s0) * smooth(g->p);
-				x = l;
-				scale = MAX(1.0, r1 - l) / g->full.width;
-			}
 			r[k + 1] = (struct wlr_scene_mesh_row){.y = (float)y, .v = (float)v,
-				.left = (float)(x + b->x * scale),
-				.right = (float)(x + (b->x + b->width) * scale)};
+				.left = (float)(x + pstart * scale),
+				.right = (float)(x + (pstart + pwide) * scale)};
 			x0 = MIN(x0, r[k + 1].left);
 			x1 = MAX(x1, r[k + 1].right);
 		}
 		/* one more row at both ends, for the border and a smooth edge */
 		room = bw + 1.0;
-		sy = MAX(0.01, (r[N].y - r[1].y) / b->height);
+		sy = MAX(0.01, (r[N].y - r[1].y) / plen);
 		r[0] = r[1];
 		r[0].y -= (float)room;
-		r[0].v -= (float)(room / sy / b->height);
+		r[0].v -= (float)(room / sy / plen);
 		r[N + 1] = r[N];
 		r[N + 1].y += (float)room;
-		r[N + 1].v += (float)(room / sy / b->height);
+		r[N + 1].v += (float)(room / sy / plen);
 
 		x0 = floor(x0 - room);
 		y0 = floor(r[0].y);
 		x1 = ceil(x1 + room);
-		y1 = g->side ? ceil(r[N + 1].y) : MIN(MAX(end, ceil(bottom)), ceil(r[N + 1].y));
+		y1 = MIN(MAX(end, ceil(bottom)), ceil(r[N + 1].y));
 		for (k = 0; k < N + 2; k++) {
-			r[k].y -= (float)y0;
+			/* to the left the way is counted backwards: turn it round again */
+			r[k].y = (float)(side < 0 ? y1 - r[k].y : r[k].y - y0);
+			if (side < 0)
+				r[k].v = 1.0f - r[k].v;
 			r[k].left -= (float)x0;
 			r[k].right -= (float)x0;
 		}
-		wlr_scene_node_set_position(&g->part[i].b->node, (int)x0, (int)y0);
-		wlr_scene_buffer_set_dest_size(g->part[i].b, (int)(x1 - x0), MAX(1, (int)(y1 - y0)));
+		if (side)
+			wlr_scene_node_set_position(&g->part[i].b->node,
+					(int)(side < 0 ? -y1 : y0), (int)x0);
+		else
+			wlr_scene_node_set_position(&g->part[i].b->node, (int)x0, (int)y0);
+		wlr_scene_buffer_set_dest_size(g->part[i].b,
+				MAX(1, (int)(side ? y1 - y0 : x1 - x0)), MAX(1, (int)(side ? x1 - x0 : y1 - y0)));
+		wlr_scene_buffer_set_mesh_columns(g->part[i].b, side != 0);
 		wlr_scene_buffer_set_mesh(g->part[i].b, &mesh);
 	}
 

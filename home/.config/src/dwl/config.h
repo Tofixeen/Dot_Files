@@ -136,7 +136,7 @@ static const Rule rules[] = {
     {"vesktop", NULL, 1 << 7, 0, -1, 0},
     {"cz.viceverse.serein", NULL, 1 << 7, 0, -1, 0},
     {"Element", NULL, 1 << 8, 0, -1, 0},
-    {"org.gnome.Nautilus", NULL, 0, 0, -1, 0}, /* fills an empty desktop, shares it by the layout */
+    {"org.gnome.Nautilus", NULL, 0, 1, -1, 0}, /* Files floats, centred */
     {"spotify-dashboard", NULL, 0, 1, -1, 0},
     {NULL, "Spotify Dashboard", 0, 1, -1, 0},
     {"Spotify", NULL, 1 << 8, 0, -1, 0},
