@@ -73,6 +73,12 @@ packages() {
 		have "$p" || paru -S --needed --noconfirm --skipreview "$p" </dev/null || warn "AUR package $p failed (paru -S $p)"
 	done <"$R/packages/aur.txt"
 
+	say "Notes (Folio with a patch)"
+	if ! have folio-macnotes; then
+		cp -r "$R/home/.local/share/folio-macnotes" "$t/notes"
+		(cd "$t/notes" && makepkg -sir --noconfirm </dev/null) || warn "Notes failed (makepkg -si in ~/.local/share/folio-macnotes)"
+	fi
+
 	say "pipx programs and VS Code extensions"
 	while read -r p; do pipx install "$p" </dev/null || warn "pipx: $p failed"; done <"$R/packages/pipx.txt"
 	while read -r p; do code --install-extension "$p" </dev/null >/dev/null || warn "VS Code extension $p failed"; done <"$R/packages/code-extensions.txt"
@@ -133,6 +139,9 @@ look() {
 				printf "[interface]\nicon-theme='%s'\naccent-color='%s'\n" "$icons" "$gaccent")
 			fi
 		} | GIO_USE_VFS=local "${run[@]}" dconf load /org/gnome/desktop/ || warn "GTK settings (dconf) were not loaded"
+		# Notes, Calculator, rnote, Files, Papers
+		mkdir -p "$HOME/Documents/Notes"
+		sed "s#/home/tofix#$HOME#g" "$R/look/apps.ini" | GIO_USE_VFS=local "${run[@]}" dconf load / || warn "app settings (dconf) were not loaded"
 	else warn "dconf is missing: run 'install.sh packages', then 'install.sh look'"; fi
 	mapfile -t list <"$R/look/winetricks.txt"
 	for p in "${!list[@]}"; do
@@ -176,6 +185,8 @@ build() {
 	for p in battery_status cpu_usage gpu_usage ram_usage rec_procs; do
 		cc -O2 -o "$B/status/.new" "$B/status/$p.c" -lm; mv "$B/status/.new" "$B/status/$p"
 	done
+	p=$HOME/.local/share/onlyoffice-calm
+	cc -shared -fPIC -O2 -o "$p/.new" "$p/calm.c" -ldl; mv "$p/.new" "$p/calm.so"
 }
 
 floorp() {

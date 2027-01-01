@@ -17,9 +17,9 @@ It runs these steps. Each one also works alone (`install.sh home`) and can be re
 | Step | What it does |
 |---|---|
 | `repos` | Adds the CachyOS repositories (with their official script) and multilib |
-| `packages` | Installs all programs with pacman and paru, pipx programs, VS Code extensions |
+| `packages` | Installs all programs with pacman and paru, builds Notes, pipx programs, VS Code extensions |
 | `home` | Copies `home/`, downloads the WhiteSur icons, sets a plain `#222222` wallpaper and the colours |
-| `look` | Cursor theme (AUR), GTK settings in dconf (theme, fonts, dark mode), Microsoft fonts for Wine |
+| `look` | Cursor theme (AUR), GTK settings in dconf (theme, fonts, dark mode), settings of Notes, Calculator, rnote and Files, Microsoft fonts for Wine |
 | `build` | Downloads scenefx 0.5, adds the local patch, compiles it, dwl, st and the bar's helpers |
 | `floorp` | Makes the Floorp profile, downloads its extensions |
 | `system` | Copies `system/` to `/`; the T480 files only on a T480 |
@@ -56,6 +56,10 @@ Login screen on tty1 (greetd → cage → `~/.config/quickshell/macgreet`; tty2-
 | Editor | Neovim | `~/.config/nvim` |
 | Browser | Floorp | `~/.floorp/migrated.dev-edition` |
 | Files | superfile (terminal), Nautilus | `~/.config/superfile` |
+| Notes, like Apple Notes | [Folio](https://github.com/toolstack/Folio) with a patch; notes are Markdown files in `~/Documents/Notes` | `~/.local/share/folio-macnotes`, look in `~/.config/gtk-4.0/gtk.css` |
+| Calculator, like Apple's | gnome-calculator with its own key layout | `~/.local/share/mac-calculator` |
+| App settings kept in dconf (Notes, Calculator, rnote, Files) | `install.sh look` | `look/apps.ini` in this repo |
+| PDF editor | Papyrus (install it yourself in `~/.local/opt/papyrus`) with vim keys | `~/.local/share/papyrus-vim` |
 | Colours of everything | `theme`, from the wallpaper | `~/.local/bin/look/theme` → `~/.cache/theme` |
 | Power saving | TLP, `rapl-cap`, throttled | `/etc/tlp.d/01-power.conf`, `/usr/local/bin/rapl-cap` |
 

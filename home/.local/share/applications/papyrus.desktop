@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Papyrus
+GenericName=PDF viewer and editor
+Exec=/home/tofix/.local/bin/papyrus %F
+Icon=/home/tofix/.local/opt/papyrus/papyrus.png
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=Papyrus

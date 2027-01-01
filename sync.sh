@@ -16,6 +16,14 @@ mkdir -p "$R/look"
 { for p in interface wm/preferences; do
 	echo "[$p]"; dconf dump "/org/gnome/desktop/$p/" | sed '1d;/^$/d'; echo
 done; } >"$R/look/gsettings.ini"
+# Settings the Dock apps keep in dconf: Notes (Folio), Calculator, rnote, Files, Papers.
+# Left out: which note or folder was open, calculations made, window sizes.
+for p in com/toolstack/Folio org/gnome/calculator com/github/flxzt/rnote org/gnome/nautilus org/gnome/papers; do
+	dconf dump "/$p/" | awk -v p="$p" '
+		/^\[/ { n = substr($0, 2, length($0) - 2); skip = n ~ /[Ww]indow-?[Ss]tate/; if (!skip) print "[" p (n == "/" ? "" : "/" n) "]"; next }
+		skip || /^(history-tape|workspace-list|selected-workspace-index|window-[a-z]+|is-maximized|migrated-[a-z-]+)=/ { next }
+		{ print }'
+done >"$R/look/apps.ini"
 # Wine has its standard look; only the fonts added with winetricks are listed
 grep -xE 'corefonts|tahoma|allfonts|cjkfonts|fontsmooth=.*' "$HOME/.wine/winetricks.log" 2>/dev/null | sort -u >"$R/look/winetricks.txt" || true
 
@@ -27,7 +35,9 @@ for d in quickshell systemd zsh fastfetch nvim tmux foot mako rofi satty inkpane
 	dir ".config/$d" "${junk[@]}" --exclude=.zcompdump --exclude=bookmarks \
 		--exclude='displays/[!0]*' --exclude=helper/dwl-state --exclude=helper/iwd-wifi --exclude=helper/paste-key --exclude=helper/screen-power
 done
-for f in mimeapps.list electron-flags.conf electron42-flags.conf electron43-flags.conf ncspot/config.toml \
+# which apps are in the Dock, its size and side; the switches of the menus
+cp1 .local/state/macbar/dock.json
+for f in deskswitches power-button mimeapps.list electron-flags.conf electron42-flags.conf electron43-flags.conf ncspot/config.toml \
 	aerc/aerc.conf aerc/binds.conf OpenTabletDriver/settings.json falkon/plugins/notaty \
 	qalculate/qalc.cfg qalculate/qalculate-gtk.cfg xournalpp/{settings.xml,toolbar.ini,palette.gpl} \
 	inkscape/preferences.xml kicad/10.0/kicad_common.json \
@@ -39,7 +49,7 @@ jq 'with_entries(select(.key | test("connection"; "i") | not))' "$C/Code - OSS/U
 cp1 ".config/Code - OSS/User/keybindings.json"
 
 # launchers written by hand
-for f in userapp-Floorp-0HG6T3 cambridge matlab nvim opentabletdriver r xgps xgpsspeed zathura org.gnome.Calculator; do cp1 ".local/share/applications/$f.desktop"; done
+for f in userapp-Floorp-0HG6T3 cambridge matlab nvim opentabletdriver r xgps xgpsspeed zathura org.gnome.Calculator onlyoffice-desktopeditors papyrus; do cp1 ".local/share/applications/$f.desktop"; done
 # own browser extension (Floorp, Falkon)
 dir notaty --exclude=node_modules --exclude=.git
 # commands Neovim uses to build and run each language (not the built programs)
@@ -67,6 +77,10 @@ dir .local/share/pavucontrol-fix
 # Calculator key layout, and the recipe of the Notes app (Folio with a patch; build it with makepkg -si)
 dir .local/share/mac-calculator
 dir .local/share/folio-macnotes --include=PKGBUILD --include=macnotes.patch --exclude="*"
+# OnlyOffice: less work while idle (calm.so is built by install.sh). Papyrus: own vim keys, without the
+# program's DLLs (refs/): they are not ours to publish
+dir .local/share/onlyoffice-calm --exclude=calm.so
+dir .local/share/papyrus-vim --exclude=refs --exclude='*.dll' --exclude=bin --exclude=obj
 
 # Floorp look (the profile itself stays out)
 for p in "$HOME"/.floorp/*.dev-edition; do
