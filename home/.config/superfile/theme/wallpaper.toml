@@ -4,7 +4,7 @@
 #                                            #
 ##############################################
 
-# Frutiger Aero Gloss + macOS Glass + Cyberpunk Accents with #1a1b1c Base
+# Frutiger Aero Gloss + macOS Glass + Cyberpunk Accents with #1d1818 Base
 
 
 code_syntax_highlight = "monokai"
@@ -14,56 +14,56 @@ code_syntax_highlight = "monokai"
 ###############################################################################
 
 #-- Full Screen
-full_screen_fg = "#eff0f0"
-full_screen_bg = "#1a1b1c"
+full_screen_fg = "#f2eded"
+full_screen_bg = "#1d1818"
 
 #-- Gradient
 # Note: This currently only supports two colors.
-gradient_color = ["#0a84ff", "#64d2ff"]
+gradient_color = ["#d45654", "#dc74bb"]
 
 #-- File Panel
-file_panel_fg = "#eff0f0"
-file_panel_bg = "#1a1b1c"
-file_panel_border = "#545659"
-file_panel_border_active = "#0a84ff"
+file_panel_fg = "#f2eded"
+file_panel_bg = "#1d1818"
+file_panel_border = "#5f4e4e"
+file_panel_border_active = "#d45654"
 file_panel_top_directory_icon = "#30d158"
-file_panel_top_path = "#0a84ff"
-file_panel_item_selected_fg = "#6aabfb"
-file_panel_item_selected_bg = "#2d2e2f"
+file_panel_top_path = "#d45654"
+file_panel_item_selected_fg = "#e08685"
+file_panel_item_selected_bg = "#322929"
 
 #-- Footer
-footer_fg = "#9b9ea1"
-footer_bg = "#1a1b1c"
-footer_border = "#545659"
-footer_border_active = "#0a84ff"
+footer_fg = "#a89594"
+footer_bg = "#1d1818"
+footer_border = "#5f4e4e"
+footer_border_active = "#d45654"
 
 #-- Sidebar
-sidebar_fg = "#0a84ff"
-sidebar_bg = "#1a1b1c"
-sidebar_title = "#0a84ff"
-sidebar_border = "#545659"
-sidebar_border_active = "#0a84ff"
+sidebar_fg = "#d45654"
+sidebar_bg = "#1d1818"
+sidebar_title = "#d45654"
+sidebar_border = "#5f4e4e"
+sidebar_border_active = "#d45654"
 sidebar_item_selected_fg = "#ffffff"
-sidebar_item_selected_bg = "#434547"
-sidebar_divider = "#545659"
+sidebar_item_selected_bg = "#4c3e3e"
+sidebar_divider = "#5f4e4e"
 
 #-- Modals
-modal_fg = "#eff0f0"
-modal_bg = "#1a1b1c"
-modal_border_active = "#0a84ff"
+modal_fg = "#f2eded"
+modal_bg = "#1d1818"
+modal_border_active = "#d45654"
 modal_cancel_fg = "#ffffff"
 modal_cancel_bg = "#ff453a"
-modal_confirm_fg = "#1a1b1c"
+modal_confirm_fg = "#1d1818"
 modal_confirm_bg = "#30d158"
 
 #-- Help Menu
-help_menu_hotkey = "#64d2ff"
-help_menu_title = "#0a84ff"
+help_menu_hotkey = "#dc74bb"
+help_menu_title = "#d45654"
 
 #-- Special
-cursor = "#6aabfb"
+cursor = "#e08685"
 correct = "#30d158"
 error = "#ff453a"
-hint = "#64d2ff"
+hint = "#dc74bb"
 cancel = "#ff453a"
-directory_icon_color = "#0a84ff"
+directory_icon_color = "#d45654"
